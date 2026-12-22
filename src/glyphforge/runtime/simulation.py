@@ -10,9 +10,10 @@ from glyphforge.core.config import DT, MAX_TICKS_PER_FRAME
 from glyphforge.core.context import RenderContext, UpdateContext
 from glyphforge.core.frame import Shading
 from glyphforge.core.grid import Grid
+from glyphforge.fx import CellClock, Fx
 from glyphforge.input.gestures import Gestures
 from glyphforge.input.state import InputSource, InputState
-from glyphforge.react.buffers import CellBuffer
+from glyphforge.react.buffers import GridField
 from glyphforge.scene.scene import Scene
 
 _EVENT_HISTORY = 64
@@ -24,6 +25,17 @@ class Event(NamedTuple):
     tick: int
     name: str
     data: dict[str, Any]
+
+
+def resize_scene(scene: Scene, grid: Grid) -> None:
+    """Resample the fields held by a scene, and by scenes inside it, then notify it."""
+    for value in vars(scene).values():
+        for item in value if isinstance(value, (list, tuple)) else (value,):
+            if isinstance(item, GridField):
+                item.resize(grid)
+            elif isinstance(item, Scene):
+                resize_scene(item, grid)
+    scene.on_resize(grid)
 
 
 class Simulation:
@@ -46,6 +58,7 @@ class Simulation:
         self.events: list[Event] = []  # most recent last
         self._rng = np.random.default_rng(self.seed)
         self._accumulator = 0.0
+        scene.fx = Fx()
         scene.setup(self._context(InputState()))
         if state is not None:
             scene.load_state(state)
@@ -54,6 +67,15 @@ class Simulation:
     def alpha(self) -> float:
         """How far real time is between the previous tick (0) and the current one (1)."""
         return min(1.0, self._accumulator / DT)
+
+    @property
+    def clock(self) -> CellClock:
+        """What the cell effects need to be repeatable."""
+        return CellClock(self.seed, self.tick_count)
+
+    def render_time(self, alpha: float) -> float:
+        """Simulated seconds shown by a frame drawn at ``alpha``."""
+        return max(0.0, (self.tick_count - 1 + alpha) * DT)
 
     def tick(self) -> None:
         """Advance by exactly one tick."""
@@ -80,7 +102,7 @@ class Simulation:
         alpha = self.alpha if alpha is None else alpha
         return self.scene.render(
             RenderContext(
-                t=max(0.0, (self.tick_count - 1 + alpha) * DT),
+                t=self.render_time(alpha),
                 alpha=alpha,
                 grid=self.grid,
                 rng=np.random.default_rng((self.seed, self.tick_count)),
@@ -88,12 +110,9 @@ class Simulation:
         )
 
     def resize(self, grid: Grid) -> None:
-        """Switch to a new grid; the scene's cell buffers follow."""
+        """Switch to a new grid; the scene's fields follow."""
         self.grid = grid
-        for value in vars(self.scene).values():
-            if isinstance(value, CellBuffer):
-                value.resize(grid)
-        self.scene.on_resize(grid)
+        resize_scene(self.scene, grid)
 
     def _context(self, state: InputState) -> UpdateContext:
         return UpdateContext(

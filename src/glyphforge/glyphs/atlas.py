@@ -18,6 +18,17 @@ DEFAULT_CHARSET = " " + _ASCII + _TURKISH + "".join(_SHADES)
 _SHEET_COLUMNS = 16
 
 
+_DEFAULT_INDEX = {char: i for i, char in enumerate(DEFAULT_CHARSET)}
+
+
+def encode(text: str) -> np.ndarray:
+    """(len(text),) int32 values for ``Shading.glyph_override``; unknown characters give '?'.
+
+    Valid for the default charset, which the engine always uses for scenes.
+    """
+    return np.array([_DEFAULT_INDEX.get(c, _DEFAULT_INDEX["?"]) for c in text], dtype=np.int32)
+
+
 class GlyphAtlas:
     """Coverage and measured density of every glyph. Index 0 is always the empty glyph.
 

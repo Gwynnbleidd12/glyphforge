@@ -4,6 +4,7 @@ import pytest
 
 from glyphforge.core.frame import Frame
 from glyphforge.core.grid import Viewport
+from glyphforge.fx import Fx
 from glyphforge.glyphs import GlyphAtlas
 from glyphforge.gpu.renderer import GlyphRenderer
 
@@ -42,3 +43,42 @@ def test_gpu_draws_exactly_the_atlas_pixels(ctx, cell):
     h, w = 7 * cell[1], 13 * cell[0]
     expected[oy : oy + h, ox : ox + w] = cells.reshape(h, w, 3)
     assert np.abs(image - expected * 255).max() <= 2
+
+
+def gray(view, atlas, value=0.5):
+    shape = (view.rows, view.cols)
+    color = np.full((*shape, 3), value, np.float32)
+    return Frame(np.full(shape, atlas.index("#"), np.uint16), color, color * 0)
+
+
+@pytest.mark.parametrize("name", ["chroma", "bloom", "scanlines", "grain", "vignette"])
+def test_post_fx_change_the_picture_and_zero_does_not(ctx, name):
+    atlas, view = GlyphAtlas(), Viewport(320, 200, (8, 16))
+    renderer, fx, frame = GlyphRenderer(ctx, atlas), Fx(), gray(view, atlas, 1.0)
+    renderer.draw(frame, view)
+    plain = np.asarray(renderer.read()).astype(int)
+    renderer.draw(frame, view, fx=fx)
+    np.testing.assert_array_equal(plain, np.asarray(renderer.read()))
+    getattr(fx, name).amount = 0.8
+    renderer.draw(frame, view, fx=fx, tick=5)
+    out = np.asarray(renderer.read()).astype(int)
+    renderer.release()
+    assert out.shape == plain.shape
+    assert 0.5 < np.abs(out - plain).mean() < 60
+    if name == "bloom":
+        assert out.mean() > plain.mean()
+    if name == "vignette":
+        assert abs(out[100, 160:200] - plain[100, 160:200]).max() <= 1  # center untouched
+
+
+def test_overlay_is_drawn_after_the_effects(ctx):
+    atlas, view, fx = GlyphAtlas(), Viewport(320, 208, (8, 16)), Fx()
+    fx.fade.amount = fx.vignette.amount = fx.scanlines.amount = 1.0
+    overlay = Frame.clear(view.rows, view.cols)
+    overlay.glyph[0, 0], overlay.bg[0, 0] = 0, 1.0
+    renderer = GlyphRenderer(ctx, atlas)
+    renderer.draw(gray(view, atlas), view, fx=fx, overlay=overlay)
+    out = np.asarray(renderer.read())
+    renderer.release()
+    assert (out[:16, :8] == 255).all()  # the panel is untouched by effects
+    assert out[:16, 8:16].max() < 255  # and the picture shows through beside it

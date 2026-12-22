@@ -6,15 +6,17 @@ from glyphforge.color import presets as palettes
 from glyphforge.core.context import RenderContext, UpdateContext
 from glyphforge.core.frame import Frame, Shading
 from glyphforge.core.grid import Grid
-from glyphforge.glyphs import RAMPS, LumaMapper, Ramp
+from glyphforge.fx import Fx
+from glyphforge.glyphs import RAMPS, LumaMapper, Ramp, encode
 from glyphforge.input.state import InputState
 from glyphforge.scene.scene import Scene
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "RAMPS",
     "Frame",
+    "Fx",
     "Grid",
     "InputState",
     "LumaMapper",
@@ -24,6 +26,7 @@ __all__ = [
     "Scene",
     "Shading",
     "UpdateContext",
+    "encode",
     "fields",
     "palettes",
 ]

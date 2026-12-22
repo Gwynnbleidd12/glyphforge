@@ -4,7 +4,7 @@ A real-time engine for **interactive** ASCII / glyph scenes: living things made 
 that lean, ring, scar and react. Python and NumPy simulate and shade the cells; the GPU turns
 them into pixels.
 
-> Early development. v0.1 is the live core: a window, a mouse and a membrane.
+> Early development. v0.2 has a live window, an interaction toolkit and a playground.
 
 ## Try it
 
@@ -13,10 +13,13 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -e ".[dev]"
 glyphforge play scenes/membrane.py
+glyphforge play scenes/playground.py
 ```
 
+The playground has six rooms, one tool each: press `1` to `6`.
+
 Move, click, click *hard*, hold. Press `F1` for the keys and `F2` for timings. Edit a constant at
-the top of the scene file and save: the window updates while it runs.
+the top of the scene file and save: the window updates while it runs. `--reduced-flashing` limits flashes and glitches.
 
 ```
 glyphforge still scenes/membrane.py --t 1.95 --input scenes/membrane_demo.json --out out/still.png

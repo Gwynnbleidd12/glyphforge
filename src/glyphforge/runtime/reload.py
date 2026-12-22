@@ -27,15 +27,18 @@ def build(
     atlas: GlyphAtlas,
     seed: int | None = None,
     state: dict | None = None,
+    reduced_flashing: bool = False,
 ) -> tuple[Simulation, Composer]:
     """Start a scene. A throwaway copy runs one tick and one frame first, so a scene that
     fails right away raises SceneLoadError here and never replaces a working one."""
     try:
         trial = Simulation(scene_class(), grid, NullInput(), seed, state)
         trial.tick()
-        Composer(trial.scene, atlas).compose(trial.render(1.0))
+        Composer(trial.scene, atlas).compose(trial.render(1.0), trial.scene.fx, trial.clock)
         scene = scene_class()
-        return Simulation(scene, grid, source, seed, state), Composer(scene, atlas)
+        return Simulation(scene, grid, source, seed, state), Composer(
+            scene, atlas, reduced_flashing
+        )
     except Exception as error:
         raise SceneLoadError(traceback.format_exc()) from error
 
@@ -45,6 +48,7 @@ def reload(
     old: Simulation,
     atlas: GlyphAtlas,
     seed: int | None = None,
+    reduced_flashing: bool = False,
 ) -> tuple[Simulation, Composer]:
     """Load the file again and carry the old scene's state over if it saves any.
 
@@ -55,7 +59,7 @@ def reload(
         state = old.scene.save_state()
     except Exception as error:
         raise SceneLoadError(traceback.format_exc()) from error
-    return build(scene_class, old.grid, old.source, atlas, seed, state)
+    return build(scene_class, old.grid, old.source, atlas, seed, state, reduced_flashing)
 
 
 class SceneWatcher:

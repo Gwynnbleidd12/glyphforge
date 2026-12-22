@@ -6,6 +6,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from glyphforge.color.palette import Palette
+
+CLEAR = 65535  # glyph of overlay cells that let the picture through
+
 
 @dataclass
 class Frame:
@@ -20,6 +24,12 @@ class Frame:
         """(rows, cols)."""
         return self.glyph.shape
 
+    @classmethod
+    def clear(cls, rows: int, cols: int) -> Frame:
+        """An empty overlay."""
+        color = np.zeros((rows, cols, 3), dtype=np.float32)
+        return cls(np.full((rows, cols), CLEAR, dtype=np.uint16), color, color.copy())
+
 
 @dataclass
 class Shading:
@@ -29,3 +39,4 @@ class Shading:
     color: np.ndarray | None = None  # (rows, cols, 3) float32; None -> palette.ramp(luma)
     bg: np.ndarray | None = None  # broadcastable to (rows, cols, 3); None -> palette.bg
     glyph_override: np.ndarray | None = None  # (rows, cols) int32, -1 = use the mapper
+    palette: Palette | None = None  # None -> the scene's palette

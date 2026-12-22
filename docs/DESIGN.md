@@ -69,7 +69,8 @@ class Shading:                       # what Scene.render returns
     luma: np.ndarray                 # (rows, cols) float32 0..1, chooses the glyph
     color: np.ndarray | None = None  # (rows, cols, 3); None → palette.ramp(luma)
     bg: np.ndarray | None = None     # None → palette.bg
-    glyph_override: np.ndarray | None = None   # (rows, cols) int32, -1 = use mapper
+    glyph_override: np.ndarray | None = None   # (rows, cols) int32, -1 = use mapper; see encode()
+    palette: Palette | None = None   # None → the scene's palette
 
 @dataclass(frozen=True)
 class InputState:                    # raw input for ONE tick
@@ -151,6 +152,8 @@ class Membrane(Scene):
         return Shading(luma=luma)
 ```
 
+Class attributes: `seed`, `palette`, `ramp`, `gamma`, `hysteresis`, `edges` (outline threshold, off by default), `flashing` (warn at start), `cursor`. The engine creates `self.fx` before `setup`. A scene may hold other scenes and forward `update` and `render` to them.
+
 Optional hooks: `on_resize(grid)`, `on_event(name, data)`, `save_state() -> dict`, `load_state(dict)`, `debug() -> dict` (shown in the overlay).
 
 ---
@@ -166,8 +169,8 @@ Derived from `InputState`, deterministic, computed per tick:
 |---|---|
 | `velocity`, `speed` | smoothed cursor motion |
 | `pokes` | presses, reported in the tick the button goes down: `pos`, `strength` (from recent peak approach speed), `button` |
-| `hold` | `pos`, `duration` while pressed in place |
-| `drag` | `start`, `pos`, `delta`, `just_started`, `just_ended` |
+| `hold` | `pos`, `duration` while pressed in place, from 0.2 s after the press |
+| `drag` | `start`, `pos`, `delta` (this tick), `just_started`, `just_ended`; replaces `hold` once the cursor moves |
 | `shake` | 0..1, fast direction reversals |
 | `stillness` | seconds the cursor has not moved |
 | `idle` | seconds without any input |
@@ -177,7 +180,7 @@ Derived from `InputState`, deterministic, computed per tick:
 - `Spring`, `Spring2`: damped springs with `target`, `kick()`, `step(dt)`, `at(alpha)`. Default tool for all movement; it gives weight, overshoot and settling.
 - `Envelope`: attack/decay value for flashes and flinches.
 - `Cooldown`, `After`: tick-based timers.
-- `Drive`: a slow 0..1 quantity such as `pain`, `trust`, `fatigue`, with rise and decay rates.
+- `Drive`: a slow 0..1 quantity such as `pain`, `trust`, `fatigue`, with rise and decay rates and a rest value.
 - `StateMachine`: named states with `enter/update/exit`, minimum durations and guarded transitions.
 - `CellBuffer`: persistent per-cell field: `splat`, `line`, `diffuse`, `advect`, decay. Used for scars, trails, heat, blood.
 - `Ripples`: 2D wave equation on the grid, disturbed by input.
@@ -198,7 +201,7 @@ Derived from `InputState`, deterministic, computed per tick:
 - `GlyphAtlas`: monospace TTF + charset → coverage texture + measured `density` per glyph. Default charset: printable ASCII, Turkish letters, `░▒▓█`. Index 0 is always the empty glyph.
 - `Ramp`: glyphs ordered empty → full, hand-written or auto-sorted by measured density. Presets: `classic`, `dense`, `blocks`, `binary`.
 - `LumaMapper(ramp, gamma, hysteresis)`: hysteresis keeps the previous glyph when luma barely moved, which stops shimmering.
-- `EdgeMapper`: Sobel on luma; strong edges use `| / - \`.
+- `EdgeMapper`: Sobel on luma; strong edges use `| / - \`. Wraps the `LumaMapper` when `scene.edges` is set.
 - `Palette`: named colors + 256-entry LUT `ramp(luma)`. Presets: `CRIMSON` (near-black, bone, burgundy), `MONO`, `PHOSPHOR`, `AMBER`, `ICE`.
 
 ---
@@ -206,9 +209,11 @@ Derived from `InputState`, deterministic, computed per tick:
 ## 9. Effects
 
 - **Cell FX** (NumPy, on `Frame`): `RowGlitch`, `Scramble`, `Drip`, `Flicker`, `Fade`.
-- **Post FX** (GLSL): `ChromaShift`, `Bloom` (quarter size), `Vignette`, `Scanlines`, `Grain`.
+- **Post FX** (GLSL): `ChromaShift`, `Bloom` (quarter size), `Vignette`, `Scanlines`, `Grain`. The last three share one pass.
+- All ten live in `scene.fx`, start at `amount = 0` (which costs nothing) and run in a fixed order. Set amounts in `update`, never in `render`.
+- Engine text (overlay, errors) is drawn after the post FX.
 - Parameters are plain attributes that scenes set from their state, e.g. `self.fx.chroma.amount = self.shock.value`.
-- **Flash safety**: `--reduced-flashing` limits full-screen brightness jumps to under 3 per second and caps glitch strength. Scenes with strong flashing show a short warning at start.
+- **Flash safety**: `--reduced-flashing` limits full-screen brightness jumps to under 3 per second and caps glitch strength. The average luminance of the cells may rise by at most 0.25 per second, so a flash (a change of 0.1 and back) is possible at most 2.5 times per second. It does not detect small areas that flash on their own, and it measures before the post FX, which are capped instead. Scenes with strong flashing show a short warning at start.
 
 ---
 
@@ -278,6 +283,19 @@ Measured in v0.1 on the target laptop (Radeon iGPU, 1600×900, `scripts/bench.py
 | 200×56 (8×16) | 0.06 / 0.10 | 2.35 / 2.91 | 0.14 / 0.18 | 1.44 / 1.56 | 3.99 / 4.67 |
 | 160×45 (10×20) | 0.05 / 0.08 | 1.75 / 2.45 | 0.12 / 0.19 | 1.20 / 1.53 | 3.05 / 3.99 |
 
+Measured in v0.2, `scenes/playground.py` at 200×56 cells, 1600×900, live window with vsync and synthetic input, about 240 frames per room, median / p95 ms:
+
+| Room | update | render | mapper + cell FX |
+|---|---|---|---|
+| 1 Water | 0.52 / 0.96 | 1.59 / 2.16 | 0.39 / 0.53 |
+| 2 Swarm (1800 particles) | 1.43 / 1.84 | 0.27 / 0.43 | 0.41 / 0.74 |
+| 3 Rope | 0.60 / 0.88 | 0.28 / 0.37 | 0.46 / 0.59 |
+| 4 Scratch | 0.37 / 0.74 | 3.36 / 3.93 | 0.21 / 0.28 |
+| 5 Heat | 1.52 / 1.94 | 1.36 / 1.91 | 0.37 / 0.42 |
+| 6 Letters | 0.13 / 0.26 | 0.37 / 0.61 | 0.50 / 0.69 |
+
+GPU with all five post FX: 2.24 / 2.60 ms when frames run back to back. With idle gaps between frames the integrated GPU lowers its clock and the same work was measured at up to 7.03 / 12.51 ms, so judge it by dropped frames in the live window, not by this number alone.
+
 If a scene is too slow, in this order: precompute in `setup`, float32 everywhere, reuse buffers, compute noise at half resolution, fewer cells. Numba only if all of that fails.
 
 ---
@@ -306,8 +324,8 @@ glyphforge/
 │   ├── fields/      math.py, shapes.py, noise.py
 │   ├── scene/       scene.py, loader.py
 │   ├── input/       state.py, live.py, gestures.py, script.py, replay.py, sensors.py
-│   ├── react/       springs.py, timers.py, drives.py, states.py, buffers.py, particles.py
-│   ├── fx/          cell.py, post.py
+│   ├── react/       springs.py, timers.py, drives.py, states.py, buffers.py, ripples.py, particles.py
+│   ├── fx/          base.py, cell.py, post.py (settings), safety.py
 │   ├── gpu/         renderer.py, postchain.py, shaders/
 │   ├── runtime/     simulation.py, compose.py, live.py, offline.py, reload.py, overlay.py
 │   ├── sources/     image, video, webcam → Shading (phase 6)
@@ -318,7 +336,7 @@ glyphforge/
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, mind.py, scene.py), …
 ├── games/           watcher.py
-├── scripts/         bench.py
+├── scripts/         bench.py, room_demos.py
 ├── tests/
 └── out/             (gitignored)
 ```
@@ -328,8 +346,8 @@ glyphforge/
 ## 18. CLI
 
 ```
-glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N]
-glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json] --out out/still.png
+glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing]
+glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json|script.py] --out out/still.png
 glyphforge replay  out/session.gfrec
 glyphforge export  out/session.gfrec --scale 2 --fps 60 --out out/session.mp4
 ```

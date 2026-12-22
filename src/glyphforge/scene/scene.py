@@ -9,6 +9,7 @@ from glyphforge.color.presets import MONO
 from glyphforge.core.context import RenderContext, UpdateContext
 from glyphforge.core.frame import Shading
 from glyphforge.core.grid import Grid
+from glyphforge.fx import Fx
 from glyphforge.glyphs.ramp import RAMPS, Ramp
 
 
@@ -20,7 +21,11 @@ class Scene:
     ramp: Ramp = RAMPS["classic"]
     gamma: float = 1.0
     hysteresis: float = 0.25
+    edges: float | None = None  # draw outlines where luma changes by this much, e.g. 0.2
+    flashing: bool = False  # warn at start: this scene flashes strongly
     cursor: str = "system"  # "scene" hides the system cursor over the window
+
+    fx: Fx  # created by the engine before setup; set amounts in update
 
     def setup(self, ctx: UpdateContext) -> None:
         """Create the state. Called once, before the first update."""

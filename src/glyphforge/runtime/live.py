@@ -11,6 +11,7 @@ from time import perf_counter, sleep
 import moderngl_window
 
 from glyphforge.core.config import DEFAULT_CELL
+from glyphforge.core.frame import Frame, Shading
 from glyphforge.core.grid import Viewport
 from glyphforge.core.profiling import Profiler
 from glyphforge.glyphs.atlas import GlyphAtlas
@@ -47,10 +48,12 @@ class LiveApp:
         cell: tuple[int, int] | None = None,
         seed: int | None = None,
         vsync: bool = True,
+        reduced_flashing: bool = False,
         out_dir: Path = Path("out"),
     ) -> None:
         self.path = Path(path).resolve()
         self.seed = seed
+        self.reduced_flashing = reduced_flashing
         self.out_dir = out_dir
         self.profiler = Profiler()
         self.input = LiveInput()
@@ -86,13 +89,20 @@ class LiveApp:
 
         try:
             self.simulation, self.composer = build(
-                scene_class, self.viewport.grid(), self.input, self.atlas, seed
+                scene_class,
+                self.viewport.grid(),
+                self.input,
+                self.atlas,
+                seed,
+                reduced_flashing=reduced_flashing,
             )
         except SceneLoadError:
             self.window.close()
             raise
         self._apply_cursor()
-        self._frame = self.composer.compose(self.simulation.render())
+        self._frame = self._compose()
+        if scene_class.flashing and not reduced_flashing:
+            self._say("This scene flashes. Close it and add --reduced-flashing to soften it.", 6.0)
         self.watcher = SceneWatcher(self.path)
         self._connect_events()
 
@@ -126,8 +136,15 @@ class LiveApp:
         if not self.crashed:
             self._simulate_and_draw_cells(elapsed)
         with self.profiler.stage("gpu"):
-            frame = self._with_overlays()
-            fbo = self.renderer.draw(frame, self.viewport, self.composer.palette.bg)
+            fbo = self.renderer.draw(
+                self._frame,
+                self.viewport,
+                self._margin,
+                self.simulation.scene.fx,
+                self._overlay(),
+                self.simulation.tick_count,
+                self.reduced_flashing,
+            )
             ctx = self.window.ctx
             ctx.copy_framebuffer(self.window.fbo, fbo)
         if self._shot_wanted:
@@ -147,18 +164,29 @@ class LiveApp:
                 else:
                     simulation.advance(elapsed)
             with self.profiler.stage("render"):
-                shading = simulation.render(1.0 if self.paused else None)
+                alpha = 1.0 if self.paused else simulation.alpha
+                shading = simulation.render(alpha)
             with self.profiler.stage("map"):
-                self._frame = self.composer.compose(shading)
+                self._frame = self._compose(shading, alpha)
         except Exception:
             self.crashed = True
             self._show_error(traceback.format_exc())
+
+    def _compose(self, shading: Shading | None = None, alpha: float = 1.0) -> Frame:
+        simulation = self.simulation
+        shading = shading or simulation.render(alpha)
+        self._margin = (shading.palette or self.composer.palette).bg
+        return self.composer.compose(
+            shading, simulation.scene.fx, simulation.clock, simulation.render_time(alpha)
+        )
 
     # -- scene lifecycle ---------------------------------------------------------------
 
     def _reload(self) -> None:
         try:
-            result = reload(self.path, self.simulation, self.atlas, self.seed)
+            result = reload(
+                self.path, self.simulation, self.atlas, self.seed, self.reduced_flashing
+            )
         except SceneLoadError as error:
             self._show_error(str(error))
             return
@@ -168,7 +196,14 @@ class LiveApp:
     def _restart(self) -> None:
         old = self.simulation
         try:
-            result = build(type(old.scene), old.grid, self.input, self.atlas, self.seed)
+            result = build(
+                type(old.scene),
+                old.grid,
+                self.input,
+                self.atlas,
+                self.seed,
+                reduced_flashing=self.reduced_flashing,
+            )
         except SceneLoadError as error:
             self._show_error(str(error))
             return
@@ -184,8 +219,8 @@ class LiveApp:
         self.error = message
         print(message, flush=True)
 
-    def _say(self, text: str) -> None:
-        self._notice = (text, perf_counter() + _NOTICE_SECONDS)
+    def _say(self, text: str, seconds: float = _NOTICE_SECONDS) -> None:
+        self._notice = (text, perf_counter() + seconds)
 
     # -- size, DPI, cursor -------------------------------------------------------------
 
@@ -221,7 +256,7 @@ class LiveApp:
                 self.simulation.resize(grid)
                 if self.crashed:
                     return
-                self._frame = self.composer.compose(self.simulation.render())
+                self._frame = self._compose()
             except Exception:
                 self.crashed = True
                 self._show_error(traceback.format_exc())
@@ -236,8 +271,9 @@ class LiveApp:
 
     # -- overlays ----------------------------------------------------------------------
 
-    def _with_overlays(self):
-        frame, atlas = self._frame, self.atlas
+    def _overlay(self) -> Frame | None:
+        blank = frame = Frame.clear(*self._frame.shape)
+        atlas = self.atlas
         now = perf_counter()
         if self.show_debug:
             if now >= self._debug_due:
@@ -259,7 +295,7 @@ class LiveApp:
             frame = overlay.draw_panel(frame, atlas, ["PAUSED  F3 resume  F4 step"], -2, 2)
         elif now < self._notice[1]:
             frame = overlay.draw_panel(frame, atlas, [self._notice[0]], -2, 2)
-        return frame
+        return None if frame is blank else frame
 
     def _describe(self) -> list[str]:
         simulation, gestures = self.simulation, self.simulation.gestures

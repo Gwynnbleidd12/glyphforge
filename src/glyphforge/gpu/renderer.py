@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from importlib.resources import files
-
 import moderngl
 import numpy as np
 from PIL import Image
 
 from glyphforge.core.frame import Frame
 from glyphforge.core.grid import Viewport
+from glyphforge.fx import Fx
 from glyphforge.glyphs.atlas import GlyphAtlas
+from glyphforge.gpu.postchain import PostChain, Surface, load_program
 
 
 def _bytes(color: np.ndarray) -> np.ndarray:
@@ -18,23 +18,53 @@ def _bytes(color: np.ndarray) -> np.ndarray:
     return (np.clip(color, 0.0, 1.0) * 255.0 + 0.5).astype(np.uint8, order="C")
 
 
+class _CellTextures:
+    """One Frame on the GPU."""
+
+    def __init__(self, ctx: moderngl.Context) -> None:
+        self._ctx = ctx
+        self._textures: list[moderngl.Texture] = []
+
+    def upload(self, frame: Frame) -> None:
+        rows, cols = frame.shape
+        size = (cols, rows)
+        if not self._textures or self._textures[0].size != size:
+            self.release()
+            self._textures = [
+                self._ctx.texture(size, 1, dtype="u2", alignment=1),
+                self._ctx.texture(size, 3, alignment=1),
+                self._ctx.texture(size, 3, alignment=1),
+            ]
+            for texture in self._textures:
+                texture.filter = (moderngl.NEAREST, moderngl.NEAREST)
+        glyph, fg, bg = self._textures
+        glyph.write(np.ascontiguousarray(frame.glyph, dtype=np.uint16))
+        fg.write(_bytes(frame.fg))
+        bg.write(_bytes(frame.bg))
+        for unit, texture in enumerate(self._textures):
+            texture.use(unit)
+
+    def release(self) -> None:
+        for texture in self._textures:
+            texture.release()
+        self._textures = []
+
+
 class GlyphRenderer:
-    """Draws a Frame into its own framebuffer of exactly the viewport's size."""
+    """Draws a Frame, its pixel effects and an overlay into framebuffers of its own."""
 
     def __init__(self, ctx: moderngl.Context, atlas: GlyphAtlas) -> None:
         self.ctx = ctx
-        shaders = files("glyphforge.gpu") / "shaders"
-        self._program = ctx.program(
-            vertex_shader=(shaders / "glyph.vert").read_text(encoding="utf-8"),
-            fragment_shader=(shaders / "glyph.frag").read_text(encoding="utf-8"),
-        )
+        self._program = load_program(ctx, "glyph")
         for unit, name in enumerate(("u_glyph", "u_fg", "u_bg", "u_atlas")):
             self._program[name].value = unit
         self._triangle = ctx.vertex_array(self._program, [])
-        self._cells: list[moderngl.Texture] = []
+        self._cells = _CellTextures(ctx)
+        self._overlay = _CellTextures(ctx)
+        self._post = PostChain(ctx)
         self._atlas_texture: moderngl.Texture | None = None
-        self._target: moderngl.Texture | None = None
-        self.fbo: moderngl.Framebuffer | None = None
+        self._surface: Surface | None = None
+        self.fbo: moderngl.Framebuffer | None = None  # holds the finished picture
         self.set_atlas(atlas)
 
     def set_atlas(self, atlas: GlyphAtlas) -> None:
@@ -50,23 +80,37 @@ class GlyphRenderer:
         self._program["u_cell"].value = atlas.cell
 
     def draw(
-        self, frame: Frame, viewport: Viewport, margin: np.ndarray | None = None
+        self,
+        frame: Frame,
+        viewport: Viewport,
+        margin: np.ndarray | None = None,
+        fx: Fx | None = None,
+        overlay: Frame | None = None,
+        tick: int = 0,
+        reduced: bool = False,
     ) -> moderngl.Framebuffer:
-        """Draw ``frame`` and return the framebuffer that holds the pixels."""
-        rows, cols = frame.shape
-        self._resize(viewport, rows, cols)
-        glyph, fg, bg = self._cells
-        glyph.write(np.ascontiguousarray(frame.glyph, dtype=np.uint16))
-        fg.write(_bytes(frame.fg))
-        bg.write(_bytes(frame.bg))
+        """Draw and return the framebuffer that holds the pixels.
+
+        ``overlay`` is drawn after the pixel effects, so engine text stays readable; its
+        cells with the glyph ``core.frame.CLEAR`` let the picture through.
+        """
+        size = (viewport.width, viewport.height)
+        if self._surface is None or self._surface.size != size:
+            if self._surface is not None:
+                self._surface.release()
+            self._surface = Surface(self.ctx, size)
+            self._program["u_size"].value = size
         self._program["u_origin"].value = viewport.origin
         self._program["u_margin"].value = (
             (0.0, 0.0, 0.0) if margin is None else tuple(float(c) for c in margin)
         )
-        for unit, texture in enumerate((glyph, fg, bg, self._atlas_texture)):
-            texture.use(unit)
-        self.fbo.use()
-        self._triangle.render(moderngl.TRIANGLES, vertices=3)
+        self._layer(self._cells, frame, self._surface)
+        result = self._surface
+        if fx is not None:
+            result = self._post.apply(result, fx, self.atlas.cell, tick, reduced)
+        if overlay is not None:
+            self._layer(self._overlay, overlay, result, is_overlay=True)
+        self.fbo = result.fbo
         return self.fbo
 
     def read(self) -> Image.Image:
@@ -77,29 +121,16 @@ class GlyphRenderer:
 
     def release(self) -> None:
         """Free the GPU objects."""
-        for item in (*self._cells, self._atlas_texture, self.fbo, self._target):
+        items = (self._cells, self._overlay, self._post, self._atlas_texture, self._surface)
+        for item in (*items, self._triangle, self._program):
             if item is not None:
                 item.release()
-        self._triangle.release()
-        self._program.release()
 
-    def _resize(self, viewport: Viewport, rows: int, cols: int) -> None:
-        if not self._cells or self._cells[0].size != (cols, rows):
-            for texture in self._cells:
-                texture.release()
-            size = (cols, rows)
-            self._cells = [
-                self.ctx.texture(size, 1, dtype="u2", alignment=1),
-                self.ctx.texture(size, 3, alignment=1),
-                self.ctx.texture(size, 3, alignment=1),
-            ]
-            for texture in self._cells:
-                texture.filter = (moderngl.NEAREST, moderngl.NEAREST)
-        pixels = (viewport.width, viewport.height)
-        if self.fbo is None or self.fbo.size != pixels:
-            if self.fbo is not None:
-                self.fbo.release()
-                self._target.release()
-            self._target = self.ctx.texture(pixels, 4)
-            self.fbo = self.ctx.framebuffer([self._target])
-            self._program["u_size"].value = pixels
+    def _layer(
+        self, cells: _CellTextures, frame: Frame, target: Surface, is_overlay: bool = False
+    ) -> None:
+        cells.upload(frame)
+        self._atlas_texture.use(3)
+        self._program["u_overlay"].value = is_overlay
+        target.fbo.use()
+        self._triangle.render(moderngl.TRIANGLES, vertices=3)

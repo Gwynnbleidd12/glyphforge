@@ -1,5 +1,27 @@
 # Changelog
 
+## 0.2.0 - Interaction toolkit (unreleased)
+
+### Added
+- Gestures: `hold`, `drag`, `shake`, `stillness`, `idle`, `near()`; all thresholds in `GestureConfig`.
+- `Envelope`, `Cooldown`, `After`, `Drive`, `StateMachine`, `Ripples`, `Particles`;
+  `CellBuffer.line`, `diffuse` and `advect`.
+- Signed distances (`circle`, `ellipse`, `box`, `segment`, `smooth_union`), `polar`,
+  `angle_between`, `gradient_noise`.
+- `EdgeMapper`, enabled per scene with `edges = 0.2`.
+- Cell effects and a GLSL post chain, set through `scene.fx`; `--reduced-flashing`.
+- `ScriptInput` can be written in code; `still --input` also takes a `.py` file.
+- `scenes/playground.py` with six rooms; `scripts/room_demos.py` for stills and timings.
+
+### Changed
+- Engine text is drawn after the pixel effects, so it stays readable.
+- Scenes can contain other scenes; their grid fields are resampled too.
+- `Shading.palette` overrides the scene's palette for one frame.
+
+### Fixed
+- `bump`, `smoothstep` and `length` return plain floats for plain numbers instead of float64
+  scalars that turned whole float32 arrays into float64.
+
 ## 0.1.0 - Live core (2026-12-22)
 
 ### Added

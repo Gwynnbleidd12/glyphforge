@@ -36,13 +36,17 @@ def _parser() -> argparse.ArgumentParser:
     common.add_argument("--cell", type=_cell, help="cell size in pixels, e.g. 8x16")
     common.add_argument("--seed", type=int, help="override the scene's seed")
 
+    common.add_argument(
+        "--reduced-flashing", action="store_true", help="limit flashes and glitch strength"
+    )
+
     play = commands.add_parser("play", parents=[common], help="play a scene in a window")
     play.add_argument("--no-vsync", action="store_true", help="do not wait for the display")
     play.add_argument("--seconds", type=float, help="close by itself and print the timings")
 
     still = commands.add_parser("still", parents=[common], help="save one picture, no window")
     still.add_argument("--t", type=float, default=1.0, help="simulated seconds")
-    still.add_argument("--input", type=Path, help="JSON input script")
+    still.add_argument("--input", type=Path, help="input script, .json or .py")
     still.add_argument("--out", type=Path, default=Path("out/still.png"))
     return parser
 
@@ -54,7 +58,14 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "play":
             from glyphforge.runtime.live import LiveApp
 
-            app = LiveApp(args.scene, args.size, args.cell, args.seed, vsync=not args.no_vsync)
+            app = LiveApp(
+                args.scene,
+                args.size,
+                args.cell,
+                args.seed,
+                vsync=not args.no_vsync,
+                reduced_flashing=args.reduced_flashing,
+            )
             app.run(args.seconds)
             if args.seconds is not None:
                 print("\n".join(app.profiler.report()))
@@ -65,7 +76,13 @@ def main(argv: list[str] | None = None) -> int:
             source = ScriptInput.load(args.input) if args.input else None
             scene = load_scene_class(args.scene)()
             image = render_still(
-                scene, args.t, args.size, args.cell or DEFAULT_CELL, source, args.seed
+                scene,
+                args.t,
+                args.size,
+                args.cell or DEFAULT_CELL,
+                source,
+                args.seed,
+                args.reduced_flashing,
             )
             args.out.parent.mkdir(parents=True, exist_ok=True)
             image.save(args.out)

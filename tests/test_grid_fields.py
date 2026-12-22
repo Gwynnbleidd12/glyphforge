@@ -42,6 +42,13 @@ def test_shaping_functions():
     assert F.mix(2.0, 4.0, 0.25) == 2.5
 
 
+def test_plain_numbers_do_not_turn_arrays_into_float64():
+    x = np.ones(3, np.float32)
+    for value in (F.bump(0.2, 0.0, 1.0), F.smoothstep(0, 1, 0.5), F.length(3.0, 4.0)):
+        assert type(value) is float
+        assert (x * value).dtype == np.float32
+
+
 def test_fbm_is_seeded_bounded_and_smooth():
     grid = Viewport(1600, 900, (8, 16)).grid()
     a = F.fbm(grid.x * 3, grid.y * 3, seed=1)
