@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 - Interaction toolkit (unreleased)
+## 0.2.0 - Interaction toolkit (2026-12-22)
 
 ### Added
 - Gestures: `hold`, `drag`, `shake`, `stillness`, `idle`, `near()`; all thresholds in `GestureConfig`.
