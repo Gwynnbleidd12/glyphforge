@@ -1,0 +1,360 @@
+# glyphforge — Design (v2, live-first)
+
+A real-time engine for **interactive** ASCII / glyph scenes: living things made of characters that watch, react, remember and change. Video is a by-product: play a scene live, record the input, re-render it in high quality.
+
+Stack: Python + NumPy (simulation and shading per cell) + moderngl (cells → pixels on the GPU).
+
+---
+
+## 1. Goals and non-goals
+
+**Goals**
+- A live window at 60 fps with mouse, keyboard, and later microphone and webcam.
+- Interaction with depth: gestures, physical response, moods, consequences that stay on screen, memory.
+- Audio that reacts to the same events as the picture.
+- Record a live session, replay it exactly, export it as video (Shorts, square, landscape).
+- Clean, tested code worth showing on GitHub.
+
+**Non-goals (v1.0)**
+- General-purpose game engine (ECS, physics engine, asset pipeline), 3D meshes, networking.
+- Browser version. Possible after v1.0 as a separate port.
+
+---
+
+## 2. Core ideas
+
+1. **The cell is the unit, not the pixel.** A frame is a grid of cells: glyph, foreground, background.
+2. **Simulate and shade on the CPU per cell; draw on the GPU.** Scene math runs on `(rows, cols)` arrays. The GPU turns cells into pixels and applies post effects.
+3. **Update and render are separate.** `update()` changes state at a fixed 60 Hz. `render()` only reads state and draws it. This makes behavior independent of frame rate and makes replay possible.
+4. **Scenes only see `ctx`.** They never read the wall clock, the window or a device. Live input, a recording and a scripted demo all look the same to a scene.
+5. **One rasterizer.** Live and offline use the same shaders; offline draws into a headless framebuffer. There is no separate CPU rasterizer to keep in sync.
+
+---
+
+## 3. Pipeline
+
+```
+Mouse / keys / mic / webcam ─► LiveInput ──┐
+Recording (.gfrec) ──────────► ReplayInput ├─► InputState (one per 60 Hz tick)
+Scripted demo ───────────────► ScriptInput ┘          │
+                                                      ▼
+                                         Gestures (poke, hold, drag, shake, idle…)
+                                                      │
+                                                      ▼
+                    Scene.update(ctx)  ── fixed 60 Hz: springs, mood, cell buffers, particles
+                                │                     │
+                                │                     └─► ctx.emit("flinch", …) ─► Audio / FX
+                                ▼
+                    Scene.render(ctx) ─► Shading ─► Mapper ─► Frame ─► Cell FX
+                                                                        │
+                                                                        ▼
+                                             GlyphRenderer (GPU) ─► Post FX (GLSL)
+                                                      │                      │
+                                                Live window          Headless FBO ─► ffmpeg / PNG
+```
+
+---
+
+## 4. Data model
+
+```python
+@dataclass
+class Frame:                         # final cell grid
+    glyph: np.ndarray                # (rows, cols) uint16, index into GlyphAtlas; 0 = empty
+    fg: np.ndarray                   # (rows, cols, 3) float32 0..1
+    bg: np.ndarray                   # (rows, cols, 3) float32 0..1
+
+@dataclass
+class Shading:                       # what Scene.render returns
+    luma: np.ndarray                 # (rows, cols) float32 0..1, chooses the glyph
+    color: np.ndarray | None = None  # (rows, cols, 3); None → palette.ramp(luma)
+    bg: np.ndarray | None = None     # None → palette.bg
+    glyph_override: np.ndarray | None = None   # (rows, cols) int32, -1 = use mapper
+
+@dataclass(frozen=True)
+class InputState:                    # raw input for ONE tick
+    cursor: tuple[float, float] | None         # scene coords, None = outside
+    buttons: frozenset[str]                    # held
+    pressed: tuple[tuple[str, float, float], ...]   # (button, x, y) this tick
+    released: tuple[tuple[str, float, float], ...]
+    wheel: float
+    keys_down: frozenset[str]
+    keys_pressed: frozenset[str]
+    signals: Mapping[str, float]               # "mic_level", "face_x", … (phase 6)
+
+@dataclass
+class UpdateContext:
+    t: float; dt: float; tick: int             # simulated time; dt is always 1/60
+    input: InputState
+    gestures: Gestures
+    grid: Grid
+    rng: np.random.Generator                   # one simulation generator, seeded at start
+    emit: Callable[..., None]                  # ctx.emit("flinch", strength=0.8, pos=(x, y))
+
+@dataclass
+class RenderContext:
+    t: float; alpha: float                     # alpha = interpolation between two ticks
+    grid: Grid
+    rng: np.random.Generator                   # visual noise only, seeded from (seed, tick)
+
+@dataclass(frozen=True)
+class Grid:
+    rows: int; cols: int; aspect: float
+    x: np.ndarray; y: np.ndarray               # (rows, cols) float32 cell centers
+```
+
+`render()` must not change state. `ctx.rng` in `update` and in `render` are different generators, so the number of drawn frames never affects behavior.
+
+---
+
+## 5. Coordinates
+
+- Origin at the center, `y` down in `[-1, 1]`, `x` in `[-aspect, aspect]`. Circles stay round.
+- Cells are about 1:2; coordinates come from pixel centers, so scenes can ignore this.
+- Cursor and gesture positions use the same units.
+- On window resize the grid is rebuilt and `scene.on_resize(grid)` is called. Cell buffers resample themselves.
+
+---
+
+## 6. Scene API
+
+```python
+import numpy as np
+from glyphforge import Scene, Shading, palettes, fields as F
+from glyphforge.react import Spring, Spring2, CellBuffer
+
+class Membrane(Scene):
+    """A skin that leans toward the cursor and scars where it is poked."""
+    seed = 7
+    palette = palettes.CRIMSON
+
+    def setup(self, ctx):
+        self.focus = Spring2(freq=3.0, damping=0.6)       # follows the cursor with weight
+        self.shock = Spring(freq=6.0, damping=0.25)       # rings after a poke
+        self.scars = CellBuffer(ctx.grid, half_life=20.0) # fades over 20 s
+
+    def update(self, ctx):
+        self.focus.target = ctx.input.cursor or (0.0, 0.0)
+        for poke in ctx.gestures.pokes:
+            self.shock.kick(4.0 * poke.strength)
+            self.scars.splat(poke.pos, radius=0.12, amount=1.0)
+            ctx.emit("poke", strength=poke.strength, pos=poke.pos)
+        self.focus.step(ctx.dt); self.shock.step(ctx.dt); self.scars.step(ctx.dt)
+
+    def render(self, ctx):
+        g = ctx.grid
+        fx, fy = self.focus.at(ctx.alpha)
+        r = F.length(g.x - fx, g.y - fy)
+        skin = F.fbm(g.x * 3, g.y * 3 + ctx.t * 0.1, seed=self.seed)
+        ring = F.bump(r, 0.35 + 0.1 * self.shock.at(ctx.alpha), 0.05)
+        luma = np.clip(0.35 * skin + ring + 0.6 * self.scars.value, 0, 1)
+        return Shading(luma=luma)
+```
+
+Optional hooks: `on_resize(grid)`, `on_event(name, data)`, `save_state() -> dict`, `load_state(dict)`, `debug() -> dict` (shown in the overlay).
+
+---
+
+## 7. Interaction toolkit
+
+This is what separates "an animation that follows the mouse" from something that feels alive.
+
+### 7.1 Gestures (`input/gestures.py`)
+Derived from `InputState`, deterministic, computed per tick:
+
+| Gesture | Meaning |
+|---|---|
+| `velocity`, `speed` | smoothed cursor motion |
+| `pokes` | presses, reported in the tick the button goes down: `pos`, `strength` (from recent peak approach speed), `button` |
+| `hold` | `pos`, `duration` while pressed in place |
+| `drag` | `start`, `pos`, `delta`, `just_started`, `just_ended` |
+| `shake` | 0..1, fast direction reversals |
+| `stillness` | seconds the cursor has not moved |
+| `idle` | seconds without any input |
+| `near(pos, radius)` | 0..1 proximity |
+
+### 7.2 Response (`react/`)
+- `Spring`, `Spring2`: damped springs with `target`, `kick()`, `step(dt)`, `at(alpha)`. Default tool for all movement; it gives weight, overshoot and settling.
+- `Envelope`: attack/decay value for flashes and flinches.
+- `Cooldown`, `After`: tick-based timers.
+- `Drive`: a slow 0..1 quantity such as `pain`, `trust`, `fatigue`, with rise and decay rates.
+- `StateMachine`: named states with `enter/update/exit`, minimum durations and guarded transitions.
+- `CellBuffer`: persistent per-cell field: `splat`, `line`, `diffuse`, `advect`, decay. Used for scars, trails, heat, blood.
+- `Ripples`: 2D wave equation on the grid, disturbed by input.
+- `Particles`: structure-of-arrays, vectorized, drawn as glyphs.
+
+### 7.3 Design rules for a good interactive scene
+1. **Immediate**: every input gets a visible response on the next tick.
+2. **Graded**: soft and hard input produce different responses, not one canned animation.
+3. **Consequential**: some actions leave a mark that lasts.
+4. **Discoverable**: at least three reactions the user finds without being told.
+5. **Alive at rest**: with no input, it still breathes, looks around, gets bored.
+6. **Not repetitive**: the tenth poke is not the same as the first.
+
+---
+
+## 8. Glyphs and color
+
+- `GlyphAtlas`: monospace TTF + charset → coverage texture + measured `density` per glyph. Default charset: printable ASCII, Turkish letters, `░▒▓█`. Index 0 is always the empty glyph.
+- `Ramp`: glyphs ordered empty → full, hand-written or auto-sorted by measured density. Presets: `classic`, `dense`, `blocks`, `binary`.
+- `LumaMapper(ramp, gamma, hysteresis)`: hysteresis keeps the previous glyph when luma barely moved, which stops shimmering.
+- `EdgeMapper`: Sobel on luma; strong edges use `| / - \`.
+- `Palette`: named colors + 256-entry LUT `ramp(luma)`. Presets: `CRIMSON` (near-black, bone, burgundy), `MONO`, `PHOSPHOR`, `AMBER`, `ICE`.
+
+---
+
+## 9. Effects
+
+- **Cell FX** (NumPy, on `Frame`): `RowGlitch`, `Scramble`, `Drip`, `Flicker`, `Fade`.
+- **Post FX** (GLSL): `ChromaShift`, `Bloom` (quarter size), `Vignette`, `Scanlines`, `Grain`.
+- Parameters are plain attributes that scenes set from their state, e.g. `self.fx.chroma.amount = self.shock.value`.
+- **Flash safety**: `--reduced-flashing` limits full-screen brightness jumps to under 3 per second and caps glitch strength. Scenes with strong flashing show a short warning at start.
+
+---
+
+## 10. GPU rendering
+
+- moderngl, OpenGL 3.3 core. Atlas in an R8 texture; `glyph` as R16UI, `fg` and `bg` as RGB8 textures of size `(cols, rows)`, updated every frame.
+- One full-screen triangle; the fragment shader finds its cell, samples coverage, blends `bg → fg`.
+- Post FX as a chain of passes with ping-pong framebuffers.
+- Rendering target is an FBO in both modes. Live blits it to the window; offline reads it back.
+- Cell size is a whole number of pixels and the atlas is rendered at exactly that size, so glyphs stay sharp. The default cell is 8×16 times the monitor's DPI scale; `--cell` sets exact pixels.
+
+---
+
+## 11. Live runtime
+
+- Window via `moderngl-window`. Accumulator loop: run as many 1/60 s ticks as real time requires (at most 5, then drop time), then render once with `alpha`. Vsync is set on the GL context directly, because pyglet disables it for windowed mode on Windows 8+.
+- **Input is never lost**: presses between ticks are queued and delivered to the next tick exactly once.
+- **Hot reload**: saving the scene file rebuilds the scene. The new version first runs one tick and one frame as a throwaway trial. On error the old scene keeps running and the traceback is shown in an overlay and the terminal. `save_state/load_state` carries state over when both exist.
+- **Keys** (engine keys are F-keys, so scenes own the rest): `F1` help, `F2` debug overlay (fps, stage timings, gestures, `scene.debug()`), `F3` pause, `F4` single step, `F5` restart, `F9` start/stop recording, `F10` mute, `F11` fullscreen, `F12` screenshot. `Esc` always closes.
+- Scenes may hide the system cursor over the window and draw their own (`cursor = "scene"`). They never move or trap the real one.
+
+---
+
+## 12. Record, replay, export
+
+- A recording stores **input, not pixels**: JSON Lines (`.gfrec`) with a header (engine version, scene path, scene file hash, seed, window size, grid, initial saved state) and one compact entry per tick that changed.
+- Replay feeds the same ticks to the same scene, so state evolves identically.
+- Export re-simulates at 60 Hz and draws at 30 or 60 fps at any pixel size **with the same aspect ratio**. For Shorts, record in a 9:16 window (`--size shorts`).
+- The grid of the recording is kept on export; a larger output means larger, sharper cells.
+- If the scene file changed since recording, replay warns: results may differ.
+- `mic` and `webcam` are recorded only as derived numbers (level, face position). Audio and images are never stored.
+
+---
+
+## 13. Audio
+
+- `scene.sounds` maps event names to sounds: `{"poke": sounds.wet_tick(), "beat": sounds.heart()}`; event data (strength, position) changes volume, pitch and pan.
+- Continuous voices (drone, breath) expose parameters driven by state.
+- Procedural synthesis in NumPy, pre-rendered to buffers where possible; mixed in a `sounddevice` callback. Target latency under 50 ms.
+- On export the same events are mixed offline, sample-accurate, and muxed. Without an audio device the engine runs silently.
+
+---
+
+## 14. Layout and code panel
+
+- `Layout` splits the grid into viewports; each has its own `Grid`, and the cursor is converted to local coordinates.
+- `Hud` and `CodePanel` are drawn as cells. The code panel shows the scene's own source and highlights the block that is running: events are linked to `# @mark name` comments, so when `flinch` fires, the flinch code lights up.
+
+---
+
+## 15. Performance budget (60 fps = 16.7 ms)
+
+| Stage | Budget |
+|---|---|
+| `update` | 3 ms |
+| `render` | 6 ms |
+| Mapper + cell FX | 2 ms |
+| Upload + GPU + swap | 3 ms |
+| Reserve | 2.7 ms |
+
+Reference: an eye-like test field (7 noise octaves, 8 distance fields, trig, LUT) took a median of 3.7 ms at 200×56 cells on a 2-core cloud machine. 
+
+Measured in v0.1 on the target laptop (Radeon iGPU, 1600×900, `scripts/bench.py scenes/membrane.py`, 600 frames, median / p95 ms, GPU stage waits for completion):
+
+| Grid | update | render | mapper | GPU | total |
+|---|---|---|---|---|---|
+| 200×56 (8×16) | 0.06 / 0.10 | 2.35 / 2.91 | 0.14 / 0.18 | 1.44 / 1.56 | 3.99 / 4.67 |
+| 160×45 (10×20) | 0.05 / 0.08 | 1.75 / 2.45 | 0.12 / 0.19 | 1.20 / 1.53 | 3.05 / 3.99 |
+
+If a scene is too slow, in this order: precompute in `setup`, float32 everywhere, reuse buffers, compute noise at half resolution, fewer cells. Numba only if all of that fails.
+
+---
+
+## 16. Testing
+
+- **Unit, no GPU**: ramp ends, density order, coordinates, springs, gestures from scripted input, state machine, buffers, timers, input queue.
+- **Frame-rate independence**: the same input at simulated 30, 60 and 144 fps gives identical state after N ticks.
+- **Replay**: record → replay gives an identical final state and identical `Frame` arrays.
+- **GPU**: a small frame compared with tolerance to a picture assembled from the atlas on the CPU (test code only); skipped if no context is available.
+- Pixel output may differ slightly between GPUs. `Frame` arrays must be identical on the same machine and package versions.
+
+---
+
+## 17. Repository
+
+```
+glyphforge/
+├── pyproject.toml  README.md  CLAUDE.md  LICENSE
+├── docs/            DESIGN.md, CHANGELOG.md, SCENES.md (phase 8)
+├── assets/fonts/    JetBrainsMono-Regular.ttf, OFL.txt
+├── src/glyphforge/
+│   ├── core/        frame.py, grid.py, context.py, config.py, profiling.py
+│   ├── glyphs/      atlas.py, ramp.py, mappers.py
+│   ├── color/       palette.py, presets.py
+│   ├── fields/      math.py, shapes.py, noise.py
+│   ├── scene/       scene.py, loader.py
+│   ├── input/       state.py, live.py, gestures.py, script.py, replay.py, sensors.py
+│   ├── react/       springs.py, timers.py, drives.py, states.py, buffers.py, particles.py
+│   ├── fx/          cell.py, post.py
+│   ├── gpu/         renderer.py, postchain.py, shaders/
+│   ├── runtime/     simulation.py, compose.py, live.py, offline.py, reload.py, overlay.py
+│   ├── sources/     image, video, webcam → Shading (phase 6)
+│   ├── game/        actions, sprites, collision (phase 7)
+│   ├── record/      recording.py, video.py
+│   ├── audio/       synth.py, sounds.py, mixer.py
+│   ├── ui/          layout.py, text.py, hud.py, code_panel.py
+│   └── cli.py
+├── scenes/          membrane.py, playground.py, vigil/ (body.py, mind.py, scene.py), …
+├── games/           watcher.py
+├── scripts/         bench.py
+├── tests/
+└── out/             (gitignored)
+```
+
+---
+
+## 18. CLI
+
+```
+glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N]
+glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json] --out out/still.png
+glyphforge replay  out/session.gfrec
+glyphforge export  out/session.gfrec --scale 2 --fps 60 --out out/session.mp4
+```
+
+`play --size shorts` draws into a 1080×1920 framebuffer (135×120 cells at 8×16) and shows it scaled down in a 9:16 window that fits the screen, so the recording keeps full detail. `export --size` accepts any size with the recording's aspect ratio.
+
+---
+
+## 19. Roadmap
+
+| Version | Phase | You can… |
+|---|---|---|
+| v0.1 | Live core | open a window and push a glyph membrane around with the mouse |
+| v0.2 | Interaction toolkit | poke, drag, shake, scar, ripple in a playground |
+| v0.3 | Vigil | play with a creature that has moods and memory |
+| v0.4 | Audio | hear it react |
+| v0.5 | Record + export | turn a play session into a Short with a live code panel |
+| v0.6 | Senses | use images, microphone and webcam as input |
+| v0.7 | Game | play a small game built on the engine |
+| v1.0 | Release | share it: README, CI, Windows build |
+
+---
+
+## 20. Dependencies
+
+Core: `numpy`, `pillow`, `moderngl`, `moderngl-window`, `watchdog`.
+Extras: `audio` = `sounddevice`; `code` = `pygments`; `senses` = `opencv-python`, `sounddevice`; `dev` = `pytest`, `ruff`.
+External: `ffmpeg` on PATH (export only). Python ≥ 3.11.

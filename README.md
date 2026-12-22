@@ -1,0 +1,50 @@
+# glyphforge
+
+A real-time engine for **interactive** ASCII / glyph scenes: living things made of characters
+that lean, ring, scar and react. Python and NumPy simulate and shade the cells; the GPU turns
+them into pixels.
+
+> Early development. v0.1 is the live core: a window, a mouse and a membrane.
+
+## Try it
+
+```
+python -m venv .venv
+.venv\Scripts\activate
+pip install -e ".[dev]"
+glyphforge play scenes/membrane.py
+```
+
+Move, click, click *hard*, hold. Press `F1` for the keys and `F2` for timings. Edit a constant at
+the top of the scene file and save: the window updates while it runs.
+
+```
+glyphforge still scenes/membrane.py --t 1.95 --input scenes/membrane_demo.json --out out/still.png
+python scripts/bench.py scenes/membrane.py
+```
+
+## A scene
+
+```python
+from glyphforge import Scene, Shading, fields as F
+from glyphforge.react import Spring2
+
+class Dot(Scene):
+    def setup(self, ctx):
+        self.pos = Spring2(freq=2.0, damping=0.4)
+
+    def update(self, ctx):                      # fixed 60 Hz, changes state
+        self.pos.target = ctx.input.cursor or (0.0, 0.0)
+        self.pos.step(ctx.dt)
+
+    def render(self, ctx):                      # any frame rate, only reads state
+        x, y = self.pos.at(ctx.alpha)
+        return Shading(luma=F.bump(F.length(ctx.grid.x - x, ctx.grid.y - y), 0.0, 0.3))
+```
+
+The design is in [docs/DESIGN.md](docs/DESIGN.md).
+
+## License
+
+MIT. The bundled JetBrains Mono font is under the SIL Open Font License
+([assets/fonts/OFL.txt](assets/fonts/OFL.txt)).

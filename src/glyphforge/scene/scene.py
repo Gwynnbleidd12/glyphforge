@@ -1,0 +1,50 @@
+"""The base class of every scene."""
+
+from __future__ import annotations
+
+from typing import Any
+
+from glyphforge.color.palette import Palette
+from glyphforge.color.presets import MONO
+from glyphforge.core.context import RenderContext, UpdateContext
+from glyphforge.core.frame import Shading
+from glyphforge.core.grid import Grid
+from glyphforge.glyphs.ramp import RAMPS, Ramp
+
+
+class Scene:
+    """Subclass this. ``update`` changes state at 60 Hz; ``render`` only reads it."""
+
+    seed: int = 0
+    palette: Palette = MONO
+    ramp: Ramp = RAMPS["classic"]
+    gamma: float = 1.0
+    hysteresis: float = 0.25
+    cursor: str = "system"  # "scene" hides the system cursor over the window
+
+    def setup(self, ctx: UpdateContext) -> None:
+        """Create the state. Called once, before the first update."""
+
+    def update(self, ctx: UpdateContext) -> None:
+        """Advance the state by one tick."""
+
+    def render(self, ctx: RenderContext) -> Shading:
+        """Draw the state. Must not change it."""
+        raise NotImplementedError
+
+    def on_resize(self, grid: Grid) -> None:
+        """The grid changed. Cell buffers held as attributes are already resampled."""
+
+    def on_event(self, name: str, data: dict[str, Any]) -> None:
+        """An event was emitted by this scene."""
+
+    def save_state(self) -> dict[str, Any] | None:
+        """State to carry over a hot reload; None = start fresh."""
+        return None
+
+    def load_state(self, state: dict[str, Any]) -> None:
+        """Restore what :meth:`save_state` returned. Called after ``setup``."""
+
+    def debug(self) -> dict[str, Any]:
+        """Values to show in the F2 overlay."""
+        return {}

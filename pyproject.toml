@@ -1,0 +1,44 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "glyphforge"
+version = "0.1.0"
+description = "A real-time engine for interactive ASCII / glyph scenes."
+readme = "README.md"
+requires-python = ">=3.11"
+license = "MIT"
+license-files = ["LICENSE", "assets/fonts/OFL.txt"]
+dependencies = [
+    "numpy>=1.26",
+    "pillow>=10.1",
+    "moderngl>=5.10",
+    "moderngl-window>=3.0",
+    "watchdog>=4.0",
+]
+
+[project.optional-dependencies]
+audio = ["sounddevice"]
+code = ["pygments"]
+senses = ["opencv-python", "sounddevice"]
+dev = ["pytest", "ruff"]
+
+[project.scripts]
+glyphforge = "glyphforge.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/glyphforge"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"assets" = "glyphforge/assets"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "NPY"]
