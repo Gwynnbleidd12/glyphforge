@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.1.0 - Live core (unreleased)
+## 0.1.0 - Live core (2026-12-22)
 
 ### Added
 - Live window with mouse and keyboard input, resize, DPI-aware cells, F-keys and debug overlay.
