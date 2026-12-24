@@ -24,7 +24,7 @@ class CellClock:
 
 
 def _take(frame: Frame, rows: np.ndarray, cols: np.ndarray) -> Frame:
-    return Frame(frame.glyph[rows, cols], frame.fg[rows, cols], frame.bg[rows, cols])
+    return Frame(frame.glyph[rows, cols], frame.fg[rows, cols], frame.bg)
 
 
 @dataclass

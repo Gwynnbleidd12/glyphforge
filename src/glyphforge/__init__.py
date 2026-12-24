@@ -3,6 +3,7 @@
 from glyphforge import fields
 from glyphforge.color import Palette
 from glyphforge.color import presets as palettes
+from glyphforge.core.config import Font
 from glyphforge.core.context import RenderContext, UpdateContext
 from glyphforge.core.frame import Frame, Shading
 from glyphforge.core.grid import Grid
@@ -15,6 +16,7 @@ __version__ = "0.2.0"
 
 __all__ = [
     "RAMPS",
+    "Font",
     "Frame",
     "Fx",
     "Grid",

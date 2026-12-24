@@ -54,9 +54,8 @@ class Composer:
         full = (*luma.shape, 3)
         palette = shading.palette or self.palette
         color = palette.ramp(luma) if shading.color is None else shading.color
-        bg = palette.bg if shading.bg is None else shading.bg
         return Frame(
             glyph=glyph,
             fg=np.broadcast_to(np.asarray(color, np.float32), full),
-            bg=np.broadcast_to(np.asarray(bg, np.float32), full),
+            bg=np.asarray(palette.bg, np.float32),
         )

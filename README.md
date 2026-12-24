@@ -14,9 +14,11 @@ python -m venv .venv
 pip install -e ".[dev]"
 glyphforge play scenes/membrane.py
 glyphforge play scenes/playground.py
+glyphforge play scenes/vigil/scene.py
 ```
 
 The playground has six rooms, one tool each: press `1` to `6`.
+Vigil is an eye with moods. It remembers how you treated it; `--forget` starts over.
 
 Move, click, click *hard*, hold. Press `F1` for the keys and `F2` for timings. Edit a constant at
 the top of the scene file and save: the window updates while it runs. `--reduced-flashing` limits flashes and glitches.

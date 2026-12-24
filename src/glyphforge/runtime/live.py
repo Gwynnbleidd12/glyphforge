@@ -18,14 +18,18 @@ from glyphforge.glyphs.atlas import GlyphAtlas
 from glyphforge.gpu.renderer import GlyphRenderer
 from glyphforge.input.live import LiveInput
 from glyphforge.runtime import overlay
+from glyphforge.runtime.memory import Memory
+from glyphforge.runtime.pacing import Pacer
 from glyphforge.runtime.reload import SceneWatcher, build, reload
 from glyphforge.runtime.simulation import Simulation
 from glyphforge.scene.loader import SceneLoadError, load_scene_class
+from glyphforge.scene.scene import Scene
 
 _BUTTONS = {1: "left", 2: "right", 3: "middle"}
 _SCREEN_SHARE = 0.94  # leave room for the title bar and the taskbar
 _OVERLAY_PERIOD = 0.25  # seconds between refreshes of the numbers
 _NOTICE_SECONDS = 2.5
+_MEMORY_PERIOD = 10.0  # seconds between background saves
 
 
 def key_names(keys: type) -> dict[int, str]:
@@ -50,6 +54,7 @@ class LiveApp:
         vsync: bool = True,
         reduced_flashing: bool = False,
         out_dir: Path = Path("out"),
+        forget: bool = False,
     ) -> None:
         self.path = Path(path).resolve()
         self.seed = seed
@@ -67,12 +72,12 @@ class LiveApp:
             vsync=vsync,
             resizable=True,
         )
-        self._vsync = vsync
+        self._pacer = Pacer(vsync)
         self._apply_vsync()
         self._fixed_cell = cell
-        self._cell = self._wanted_cell()
+        self._cell = self._wanted_cell(scene_class)
         self.viewport = Viewport(*self.window.buffer_size, self._cell)
-        self.atlas = GlyphAtlas(self._cell)
+        self.atlas = GlyphAtlas(self._cell, font=scene_class.font)
         self.renderer = GlyphRenderer(self.window.ctx, self.atlas)
 
         self.show_help = False
@@ -87,15 +92,12 @@ class LiveApp:
         self._debug_due = 0.0
         self._shot_wanted = False
 
+        self.memory = Memory(self.path)
+        self._memory_due = perf_counter() + _MEMORY_PERIOD
+        if forget and self.memory.forget():
+            print("memory deleted", flush=True)
         try:
-            self.simulation, self.composer = build(
-                scene_class,
-                self.viewport.grid(),
-                self.input,
-                self.atlas,
-                seed,
-                reduced_flashing=reduced_flashing,
-            )
+            self.simulation, self.composer = self._first_build(scene_class)
         except SceneLoadError:
             self.window.close()
             raise
@@ -105,6 +107,28 @@ class LiveApp:
             self._say("This scene flashes. Close it and add --reduced-flashing to soften it.", 6.0)
         self.watcher = SceneWatcher(self.path)
         self._connect_events()
+
+    def _first_build(self, scene_class: type[Scene]) -> tuple[Simulation, object]:
+        def start(state: dict | None) -> tuple[Simulation, object]:
+            return build(
+                scene_class,
+                self.viewport.grid(),
+                self.input,
+                self.atlas,
+                self.seed,
+                state,
+                self.reduced_flashing,
+            )
+
+        state = self.memory.load() if scene_class.remembers else None
+        if state is None:
+            return start(None)
+        try:
+            return start(state)
+        except SceneLoadError:
+            result = start(None)  # if this fails too, the memory is not to blame
+            self.memory.set_aside("the scene could not use its memory")
+            return result
 
     # -- main loop ---------------------------------------------------------------------
 
@@ -125,6 +149,7 @@ class LiveApp:
                 self.profiler.add("frame", elapsed)
                 self._frame_step(elapsed)
         finally:
+            self._remember(wait=True)
             self.watcher.stop()
             self.renderer.release()
             self.window.close()
@@ -135,11 +160,14 @@ class LiveApp:
             self._reload()
         if not self.crashed:
             self._simulate_and_draw_cells(elapsed)
+            self._apply_cursor()
+        if perf_counter() >= self._memory_due:
+            self._memory_due = perf_counter() + _MEMORY_PERIOD
+            self._remember()
         with self.profiler.stage("gpu"):
             fbo = self.renderer.draw(
                 self._frame,
                 self.viewport,
-                self._margin,
                 self.simulation.scene.fx,
                 self._overlay(),
                 self.simulation.tick_count,
@@ -151,7 +179,9 @@ class LiveApp:
             self._shot_wanted = False
             self._save_screenshot()
         with self.profiler.stage("swap"):
-            self.window.swap_buffers()  # waits for vsync, then delivers window events
+            self.window.swap_buffers()  # also delivers window events
+            if not self._pacer.wait():
+                self._apply_vsync()
 
     def _simulate_and_draw_cells(self, elapsed: float) -> None:
         simulation = self.simulation
@@ -175,10 +205,27 @@ class LiveApp:
     def _compose(self, shading: Shading | None = None, alpha: float = 1.0) -> Frame:
         simulation = self.simulation
         shading = shading or simulation.render(alpha)
-        self._margin = (shading.palette or self.composer.palette).bg
         return self.composer.compose(
             shading, simulation.scene.fx, simulation.clock, simulation.render_time(alpha)
         )
+
+    # -- memory ------------------------------------------------------------------------
+
+    def _remember(self, wait: bool = False) -> None:
+        """Save what the scene wants to keep. A stopped scene keeps its last good memory."""
+        scene = self.simulation.scene
+        if not scene.remembers or self.crashed:
+            return
+        try:
+            state = scene.save_state()
+            if state is not None:
+                self.memory.save(state, wait)
+        except Exception as error:  # a bug in the scene must not stop the loop or the exit
+            self.memory.problem = f"cannot save: {error}"
+        if self.memory.problem:
+            message, self.memory.problem = self.memory.problem, None
+            print(f"memory: {message}", flush=True)
+            self._say(f"memory: {message}", 6.0)
 
     # -- scene lifecycle ---------------------------------------------------------------
 
@@ -196,13 +243,17 @@ class LiveApp:
     def _restart(self) -> None:
         old = self.simulation
         try:
+            state = None
+            if old.scene.remembers:
+                state = self.memory.load() if self.crashed else old.scene.save_state()
             result = build(
                 type(old.scene),
                 old.grid,
                 self.input,
                 self.atlas,
                 self.seed,
-                reduced_flashing=self.reduced_flashing,
+                state,
+                self.reduced_flashing,
             )
         except SceneLoadError as error:
             self._show_error(str(error))
@@ -231,23 +282,25 @@ class LiveApp:
         k = min(1.0, _SCREEN_SHARE * min(screen.width / size[0], screen.height / size[1]))
         return round(size[0] * k), round(size[1] * k)
 
-    def _wanted_cell(self) -> tuple[int, int]:
-        """The requested cell, or 8x16 scaled to the monitor's DPI, in whole pixels."""
-        if self._fixed_cell is not None:
-            return self._fixed_cell
+    def _wanted_cell(self, scene: Scene | type[Scene]) -> tuple[int, int]:
+        """``--cell``, else the scene's, else 8x16 scaled to the monitor's DPI."""
+        fixed = self._fixed_cell or scene.cell
+        if fixed is not None:
+            return fixed
         scale = max(1.0, float(self.window._window.scale))
         return round(DEFAULT_CELL[0] * scale), round(DEFAULT_CELL[1] * scale)
 
     def _sync_viewport(self) -> None:
-        cell = self._wanted_cell()
+        scene = self.simulation.scene
+        cell = self._wanted_cell(scene)
         viewport = Viewport(*self.window.buffer_size, cell)
-        if viewport == self.viewport:
-            return
-        if cell != self._cell:
+        if cell != self._cell or scene.font != self.atlas.font:
             self._cell = cell
-            self.atlas = GlyphAtlas(cell)
+            self.atlas = GlyphAtlas(cell, font=scene.font)
             self.renderer.set_atlas(self.atlas)
             self.composer.atlas = self.atlas
+        if viewport == self.viewport:
+            return
         old_grid = self.simulation.grid
         self.viewport = viewport
         grid = viewport.grid()
@@ -264,15 +317,19 @@ class LiveApp:
     def _apply_vsync(self) -> None:
         # pyglet turns vsync off for windowed mode on Windows 8+ and puts nothing in its place,
         # so the loop would run at hundreds of fps. Ask the driver directly.
-        self.window._window.context.set_vsync(self._vsync)
+        driver = self._pacer.choose(bool(self.window.fullscreen))
+        self.window._window.context.set_vsync(driver)
 
     def _apply_cursor(self) -> None:
-        self.window.cursor = self.simulation.scene.cursor != "scene"
+        """Show or hide the system cursor. A scene may change its mind while it runs."""
+        visible = self.simulation.scene.cursor != "scene"
+        if self.window.cursor != visible:
+            self.window.cursor = visible
 
     # -- overlays ----------------------------------------------------------------------
 
     def _overlay(self) -> Frame | None:
-        blank = frame = Frame.clear(*self._frame.shape)
+        blank = frame = Frame.clear(*self._frame.shape, overlay.PANEL)
         atlas = self.atlas
         now = perf_counter()
         if self.show_debug:

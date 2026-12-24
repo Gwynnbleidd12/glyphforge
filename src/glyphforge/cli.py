@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from glyphforge.core.config import DEFAULT_CELL, parse_pair, parse_size
+from glyphforge.core.config import parse_pair, parse_size
 from glyphforge.scene.loader import SceneLoadError, load_scene_class
 
 
@@ -44,6 +44,10 @@ def _parser() -> argparse.ArgumentParser:
     play.add_argument("--no-vsync", action="store_true", help="do not wait for the display")
     play.add_argument("--seconds", type=float, help="close by itself and print the timings")
 
+    play.add_argument(
+        "--forget", action="store_true", help="delete what the scene remembers, then start"
+    )
+
     still = commands.add_parser("still", parents=[common], help="save one picture, no window")
     still.add_argument("--t", type=float, default=1.0, help="simulated seconds")
     still.add_argument("--input", type=Path, help="input script, .json or .py")
@@ -65,6 +69,7 @@ def main(argv: list[str] | None = None) -> int:
                 args.seed,
                 vsync=not args.no_vsync,
                 reduced_flashing=args.reduced_flashing,
+                forget=args.forget,
             )
             app.run(args.seconds)
             if args.seconds is not None:
@@ -79,7 +84,7 @@ def main(argv: list[str] | None = None) -> int:
                 scene,
                 args.t,
                 args.size,
-                args.cell or DEFAULT_CELL,
+                args.cell,
                 source,
                 args.seed,
                 args.reduced_flashing,

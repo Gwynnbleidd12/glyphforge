@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 TICK_RATE = 60
@@ -18,13 +19,33 @@ SIZES: dict[str, tuple[int, int]] = {
 _PACKAGE = Path(__file__).resolve().parents[1]
 
 
-def default_font() -> Path:
-    """Path of the bundled font, from an installed wheel or a source checkout."""
-    name = Path("assets") / "fonts" / "JetBrainsMono-Regular.ttf"
+@dataclass(frozen=True)
+class Font:
+    """How the characters are drawn into their cells.
+
+    ``wide`` fills the width of the cell even if tall characters such as brackets and
+    accented capitals lose a pixel. Without it every character fits completely.
+    """
+
+    bold: bool = False
+    wide: bool = False
+
+
+def bundled_font(name: str = "JetBrainsMono-Regular.ttf") -> Path | None:
+    """Path of a bundled font, from an installed wheel or a source checkout."""
     for root in (_PACKAGE, _PACKAGE.parents[1]):
-        if (root / name).is_file():
-            return root / name
-    raise FileNotFoundError(f"bundled font not found: {name}")
+        path = root / "assets" / "fonts" / name
+        if path.is_file():
+            return path
+    return None
+
+
+def default_font() -> Path:
+    """Path of the bundled regular font."""
+    path = bundled_font()
+    if path is None:
+        raise FileNotFoundError("bundled font not found: JetBrainsMono-Regular.ttf")
+    return path
 
 
 def parse_pair(text: str, what: str = "size") -> tuple[int, int]:

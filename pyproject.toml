@@ -12,7 +12,7 @@ license = "MIT"
 license-files = ["LICENSE", "assets/fonts/OFL.txt"]
 dependencies = [
     "numpy>=1.26",
-    "pillow>=10.1",
+    "pillow>=11.2",
     "moderngl>=5.10",
     "moderngl-window>=3.0",
     "watchdog>=4.0",
@@ -37,6 +37,7 @@ packages = ["src/glyphforge"]
 testpaths = ["tests"]
 
 [tool.ruff]
+extend-exclude = ["docs/look"]  # the owner's study of the look, kept as it is
 line-length = 100
 target-version = "py311"
 

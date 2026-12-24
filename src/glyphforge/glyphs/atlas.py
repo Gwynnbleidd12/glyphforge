@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw, ImageFont
 
-from glyphforge.core.config import DEFAULT_CELL, default_font
+from glyphforge.core.config import DEFAULT_CELL, Font, bundled_font, default_font
 
 _ASCII = "".join(chr(c) for c in range(33, 127))
 _TURKISH = "çğıöşüÇĞİÖŞÜâîûÂÎÛ"
@@ -16,6 +16,8 @@ _SHADES = {"░": 0.25, "▒": 0.5, "▓": 0.75, "█": 1.0}
 DEFAULT_CHARSET = " " + _ASCII + _TURKISH + "".join(_SHADES)
 
 _SHEET_COLUMNS = 16
+_BOLD_FILE = "JetBrainsMono-Bold.ttf"
+_BOLD_STROKE = 0.01  # em; thickens the regular font when the bold file is not there
 
 
 _DEFAULT_INDEX = {char: i for i, char in enumerate(DEFAULT_CHARSET)}
@@ -41,11 +43,15 @@ class GlyphAtlas:
         cell: tuple[int, int] = DEFAULT_CELL,
         font_path: str | Path | None = None,
         charset: str = DEFAULT_CHARSET,
+        font: Font | None = None,
     ) -> None:
         self.cell = cell
+        self.font = font or Font()
+        bold_file = bundled_font(_BOLD_FILE) if self.font.bold and font_path is None else None
+        self._stroke = _BOLD_STROKE if self.font.bold and bold_file is None else 0.0
         self.chars = " " + "".join(dict.fromkeys(charset.replace(" ", "")))
         self._index = {char: i for i, char in enumerate(self.chars)}
-        self.coverage = self._draw(Path(font_path or default_font()))
+        self.coverage = self._draw(Path(font_path or bold_file or default_font()))
         self.density = (self.coverage.mean(axis=(1, 2)) / 255.0).astype(np.float32)
 
     def __len__(self) -> int:
@@ -80,7 +86,14 @@ class GlyphAtlas:
                 out[i] = round(255 * _SHADES[char])
             elif char != " ":
                 image = Image.new("L", (w, h))
-                ImageDraw.Draw(image).text((left, baseline), char, 255, font, anchor="ls")
+                ImageDraw.Draw(image).text(
+                    (left, baseline),
+                    char,
+                    255,
+                    font,
+                    anchor="ls",
+                    stroke_width=self._stroke * font.size,
+                )
                 out[i] = np.asarray(image)
         return out
 
@@ -88,6 +101,8 @@ class GlyphAtlas:
         """Largest font whose advance and ink fit the cell, with its ink top and bottom."""
         w, h = self.cell
         text = "".join(c for c in self.chars if c not in _SHADES)
+        if self.font.wide:
+            text = "".join(c for c in "#&%X0" if c in self.chars) or text
         size = 1.5 * h
         while size > 2.0:
             font = ImageFont.truetype(str(path), size)

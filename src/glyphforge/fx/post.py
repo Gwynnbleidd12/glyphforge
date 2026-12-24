@@ -17,7 +17,7 @@ class ChromaShift(Effect):
 
 @dataclass
 class Bloom(Effect):
-    """Bright parts glow. Computed at a quarter of the size."""
+    """A thin halo around bright characters. Keep it small: it must not fill the cells."""
 
     safe: ClassVar[float] = 0.5
     threshold: float = 0.35  # brightness where the glow starts

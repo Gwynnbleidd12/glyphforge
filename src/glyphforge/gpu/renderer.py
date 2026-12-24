@@ -33,14 +33,12 @@ class _CellTextures:
             self._textures = [
                 self._ctx.texture(size, 1, dtype="u2", alignment=1),
                 self._ctx.texture(size, 3, alignment=1),
-                self._ctx.texture(size, 3, alignment=1),
             ]
             for texture in self._textures:
                 texture.filter = (moderngl.NEAREST, moderngl.NEAREST)
-        glyph, fg, bg = self._textures
+        glyph, fg = self._textures
         glyph.write(np.ascontiguousarray(frame.glyph, dtype=np.uint16))
         fg.write(_bytes(frame.fg))
-        bg.write(_bytes(frame.bg))
         for unit, texture in enumerate(self._textures):
             texture.use(unit)
 
@@ -56,7 +54,7 @@ class GlyphRenderer:
     def __init__(self, ctx: moderngl.Context, atlas: GlyphAtlas) -> None:
         self.ctx = ctx
         self._program = load_program(ctx, "glyph")
-        for unit, name in enumerate(("u_glyph", "u_fg", "u_bg", "u_atlas")):
+        for unit, name in enumerate(("u_glyph", "u_fg", "u_atlas")):
             self._program[name].value = unit
         self._triangle = ctx.vertex_array(self._program, [])
         self._cells = _CellTextures(ctx)
@@ -83,7 +81,6 @@ class GlyphRenderer:
         self,
         frame: Frame,
         viewport: Viewport,
-        margin: np.ndarray | None = None,
         fx: Fx | None = None,
         overlay: Frame | None = None,
         tick: int = 0,
@@ -101,9 +98,6 @@ class GlyphRenderer:
             self._surface = Surface(self.ctx, size)
             self._program["u_size"].value = size
         self._program["u_origin"].value = viewport.origin
-        self._program["u_margin"].value = (
-            (0.0, 0.0, 0.0) if margin is None else tuple(float(c) for c in margin)
-        )
         self._layer(self._cells, frame, self._surface)
         result = self._surface
         if fx is not None:
@@ -130,7 +124,8 @@ class GlyphRenderer:
         self, cells: _CellTextures, frame: Frame, target: Surface, is_overlay: bool = False
     ) -> None:
         cells.upload(frame)
-        self._atlas_texture.use(3)
+        self._atlas_texture.use(2)
+        self._program["u_bg"].value = tuple(float(c) for c in frame.bg)
         self._program["u_overlay"].value = is_overlay
         target.fbo.use()
         self._triangle.render(moderngl.TRIANGLES, vertices=3)

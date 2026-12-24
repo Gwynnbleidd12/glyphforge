@@ -1,5 +1,34 @@
 # Changelog
 
+## 0.3.0 - Vigil (unreleased)
+
+### Added
+- `scenes/vigil/`: an eye that breathes, beats and blinks. It follows the cursor in small
+  jumps, opens up to a slow hand, squints at a fast one, flinches when poked, and keeps a
+  sore spot with veins where it was hit. It has eight moods driven by
+  pain, anger, trust, fatigue and curiosity. You can prop it open, pull its lid, stroke it,
+  shake it, outstare it, let it fall asleep, or make it angry enough to swallow the cursor.
+  It remembers
+  you between sessions: its opinion of you, how often you poked it, and the scars.
+- `scripts/vigil_reactions.py`: film strips of these reactions with scripted input.
+- A scene can be split into several files with relative imports. Hot reload reads all of them
+  again and watches the whole folder when it has an `__init__.py`.
+- `scripts/vigil_poses.py`: a contact sheet of the body in fixed poses.
+- `Scene.remembers`: `save_state()` survives F5 and closing the window; `play --forget` deletes it.
+- Ramp preset `symbols`, without letters, in a hand-made order.
+- Scenes can choose their cell size and font: `cell`, `font = Font(bold=True, wide=True)`.
+
+### Changed
+- A scene can switch `cursor` between `"system"` and `"scene"` while it runs.
+- Characters make the picture: the background is one color in the whole frame. `Shading.bg` is
+  gone, `Frame.bg` is `(3,)`, and `GlyphRenderer.draw` no longer takes a margin color.
+- Pillow 11.2 or newer is needed, for fractional stroke widths.
+- Error panels use the same dark background as other engine text, with red letters.
+
+### Fixed
+- The live window often dropped to about 22 fps while another window had the focus.
+- The `classic` ramp had `:` before the thinner `-`.
+
 ## 0.2.0 - Interaction toolkit (2026-12-22)
 
 ### Added

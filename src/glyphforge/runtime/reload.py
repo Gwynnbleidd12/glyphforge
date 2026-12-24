@@ -63,12 +63,16 @@ def reload(
 
 
 class SceneWatcher:
-    """Watches one file from a background thread; the main loop polls :meth:`changed`."""
+    """Watches a scene from a background thread; the main loop polls :meth:`changed`.
+
+    A scene in a package (a folder with ``__init__.py``) is watched as a whole.
+    """
 
     def __init__(
         self, path: Path, settle: float = 0.1, clock: Callable[[], float] = monotonic
     ) -> None:
         self.path = path.resolve()
+        self._whole_folder = (self.path.parent / "__init__.py").is_file()
         self._settle = settle  # editors write a file in several steps
         self._clock = clock
         self._lock = threading.Lock()
@@ -101,6 +105,11 @@ class SceneWatcher:
             return
         # Some editors save to a temporary file and rename it over the original.
         paths = {Path(str(p)) for p in (event.src_path, event.dest_path) if p}
-        if any(p.name.lower() == self.path.name.lower() for p in paths):
+        if any(self._matters(p) for p in paths):
             with self._lock:
                 self._touched = self._clock()
+
+    def _matters(self, path: Path) -> bool:
+        if self._whole_folder and path.suffix.lower() == ".py":
+            return True
+        return path.name.lower() == self.path.name.lower()

@@ -36,7 +36,9 @@ class Ramp:
 
 
 RAMPS: dict[str, Ramp] = {
-    "classic": Ramp(" .:-=+*#%@"),
+    "classic": Ramp(" .-:=+*#%@"),
+    # No letters, so a picture does not read as text. Ordered by eye, not by density.
+    "symbols": Ramp(" `-:=+*#%&@"),
     "dense": Ramp(
         " .'`^\",:;Il!i><~+_-?][}{1)(|/tfjrxnuvczXYUJCLQ0OZmwqpdbkhao*#MW&8%B@$", auto=True
     ),

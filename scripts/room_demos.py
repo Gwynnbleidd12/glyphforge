@@ -65,7 +65,7 @@ def timings(frames: int = 400) -> None:
                 with profiler.stage("map"):
                     frame = composer.compose(shading, scene.fx, simulation.clock)
                 with profiler.stage("gpu"):
-                    renderer.draw(frame, viewport, None, scene.fx, tick=simulation.tick_count)
+                    renderer.draw(frame, viewport, scene.fx, tick=simulation.tick_count)
                     ctx.finish()
         cells = ("{:6.2f} /{:6.2f}".format(*profiler.stats_ms(name)) for name in stages)
         print(f"{room:<6}" + "".join(cells))

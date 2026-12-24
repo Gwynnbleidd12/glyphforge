@@ -16,7 +16,7 @@ def frame():
     return Frame(
         rng.integers(0, 90, (30, 80)).astype(np.uint16),
         rng.random((30, 80, 3), dtype=np.float32),
-        rng.random((30, 80, 3), dtype=np.float32),
+        rng.random(3, dtype=np.float32),
     )
 
 
@@ -26,8 +26,8 @@ def test_cell_fx_keep_shape_dtype_and_input(frame, name, amount):
     before = frame.glyph.copy(), frame.fg.copy(), frame.bg.copy()
     out = getattr(Fx(), name).apply(frame, amount, CellClock(3, 12))
     assert out.glyph.shape == (30, 80) and out.glyph.dtype == np.uint16
-    for color in (out.fg, out.bg):
-        assert color.shape == (30, 80, 3) and color.dtype == np.float32
+    for color, shape in ((out.fg, (30, 80, 3)), (out.bg, (3,))):
+        assert color.shape == shape and color.dtype == np.float32
         assert 0 <= color.min() and color.max() <= 1
     for old, new in zip(before, (frame.glyph, frame.fg, frame.bg), strict=True):
         np.testing.assert_array_equal(old, new)
@@ -56,7 +56,7 @@ def test_amounts_are_clamped_and_capped():
 
 def strobe(value):
     full = np.full((10, 20, 3), value, np.float32)
-    return Frame(np.full((10, 20), 1, np.uint16), full, full)
+    return Frame(np.full((10, 20), 1, np.uint16), full, full[0, 0])
 
 
 def test_flash_guard_limits_a_strobe_to_under_three_flashes_per_second():

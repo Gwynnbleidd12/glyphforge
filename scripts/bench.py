@@ -52,7 +52,7 @@ for _ in range(args.frames):
         with profiler.stage("map"):
             frame = composer.compose(shading)
         with profiler.stage("gpu"):
-            renderer.draw(frame, viewport, composer.palette.bg)
+            renderer.draw(frame, viewport)
             ctx.finish()
 
 print(f"{ctx.info['GL_RENDERER']}, grid {viewport.cols}x{viewport.rows}, {args.frames} frames")

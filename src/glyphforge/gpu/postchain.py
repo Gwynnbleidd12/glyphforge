@@ -48,7 +48,12 @@ class PostChain:
         self._quarter: list[Surface] = []
 
     def apply(
-        self, source: Surface, fx: Fx, cell: tuple[int, int], tick: int = 0, reduced: bool = False
+        self,
+        source: Surface,
+        fx: Fx,
+        cell: tuple[int, int],
+        tick: int = 0,
+        reduced: bool = False,
     ) -> Surface:
         """Return the surface with the result; it is ``source`` itself if nothing is on."""
         chroma = fx.chroma.strength(reduced)

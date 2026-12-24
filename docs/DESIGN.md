@@ -62,13 +62,12 @@ Scripted demo ───────────────► ScriptInput ┘  
 class Frame:                         # final cell grid
     glyph: np.ndarray                # (rows, cols) uint16, index into GlyphAtlas; 0 = empty
     fg: np.ndarray                   # (rows, cols, 3) float32 0..1
-    bg: np.ndarray                   # (rows, cols, 3) float32 0..1
+    bg: np.ndarray                   # (3,) float32 0..1, one color for the whole frame
 
 @dataclass
 class Shading:                       # what Scene.render returns
     luma: np.ndarray                 # (rows, cols) float32 0..1, chooses the glyph
     color: np.ndarray | None = None  # (rows, cols, 3); None → palette.ramp(luma)
-    bg: np.ndarray | None = None     # None → palette.bg
     glyph_override: np.ndarray | None = None   # (rows, cols) int32, -1 = use mapper; see encode()
     palette: Palette | None = None   # None → the scene's palette
 
@@ -103,6 +102,8 @@ class Grid:
     rows: int; cols: int; aspect: float
     x: np.ndarray; y: np.ndarray               # (rows, cols) float32 cell centers
 ```
+
+**Characters make the picture; the background is one color in the whole frame.** `Frame.bg` is a single color and always `palette.bg`, margin included. `Shading` has no background field: one value per cell would allow painting, and one value per frame would only repeat `Shading.palette`, which already changes the background when a scene needs that. Engine text panels are a separate overlay `Frame` with one background of their own.
 
 `render()` must not change state. `ctx.rng` in `update` and in `render` are different generators, so the number of drawn frames never affects behavior.
 
@@ -152,7 +153,7 @@ class Membrane(Scene):
         return Shading(luma=luma)
 ```
 
-Class attributes: `seed`, `palette`, `ramp`, `gamma`, `hysteresis`, `edges` (outline threshold, off by default), `flashing` (warn at start), `cursor`. The engine creates `self.fx` before `setup`. A scene may hold other scenes and forward `update` and `render` to them.
+Class attributes: `seed`, `palette`, `ramp`, `gamma`, `hysteresis`, `edges` (outline threshold, off by default), `flashing` (warn at start), `cell`, `font`, `cursor`, `remembers`. The engine creates `self.fx` before `setup`. A scene may hold other scenes and forward `update` and `render` to them.
 
 Optional hooks: `on_resize(grid)`, `on_event(name, data)`, `save_state() -> dict`, `load_state(dict)`, `debug() -> dict` (shown in the overlay).
 
@@ -193,13 +194,18 @@ Derived from `InputState`, deterministic, computed per tick:
 4. **Discoverable**: at least three reactions the user finds without being told.
 5. **Alive at rest**: with no input, it still breathes, looks around, gets bored.
 6. **Not repetitive**: the tenth poke is not the same as the first.
+7. **Drawn with characters**: characters make the picture; the background is one color in the whole frame. A reaction shows in which characters appear, how full they are and what color they have, never in a painted cell.
 
 ---
 
 ## 8. Glyphs and color
 
+**Characters make the picture; the background is one color in the whole frame.**
+- One brightness drives both the character and its color. Dark areas get sparse, dimmer characters; the color keeps at least about 30 % so it never disappears. An empty cell is real darkness.
+- Shapes come from characters that thin out (`& # * + = :`), not from outlines.
+
 - `GlyphAtlas`: monospace TTF + charset → coverage texture + measured `density` per glyph. Default charset: printable ASCII, Turkish letters, `░▒▓█`. Index 0 is always the empty glyph.
-- `Ramp`: glyphs ordered empty → full, hand-written or auto-sorted by measured density. Presets: `classic`, `dense`, `blocks`, `binary`.
+- `Ramp`: glyphs ordered empty → full, hand-written or auto-sorted by measured density. Presets: `classic`, `symbols` (no letters), `dense`, `blocks`, `binary`. `classic` and `blocks` are tested against the measured density. `symbols` (`` `-:=+*#%&@``) is ordered by eye and stays in that order.
 - `LumaMapper(ramp, gamma, hysteresis)`: hysteresis keeps the previous glyph when luma barely moved, which stops shimmering.
 - `EdgeMapper`: Sobel on luma; strong edges use `| / - \`. Wraps the `LumaMapper` when `scene.edges` is set.
 - `Palette`: named colors + 256-entry LUT `ramp(luma)`. Presets: `CRIMSON` (near-black, bone, burgundy), `MONO`, `PHOSPHOR`, `AMBER`, `ICE`.
@@ -211,6 +217,7 @@ Derived from `InputState`, deterministic, computed per tick:
 - **Cell FX** (NumPy, on `Frame`): `RowGlitch`, `Scramble`, `Drip`, `Flicker`, `Fade`.
 - **Post FX** (GLSL): `ChromaShift`, `Bloom` (quarter size), `Vignette`, `Scanlines`, `Grain`. The last three share one pass.
 - All ten live in `scene.fx`, start at `amount = 0` (which costs nothing) and run in a fixed order. Set amounts in `update`, never in `render`.
+- `Bloom` is a thin halo that spills over the edge of bright characters. Keep it weak enough that the space between characters stays clearly dark. `Frame.bg` itself never changes. `Vignette`, `Scanlines` and `Grain` treat the whole picture evenly.
 - Engine text (overlay, errors) is drawn after the post FX.
 - Parameters are plain attributes that scenes set from their state, e.g. `self.fx.chroma.amount = self.shock.value`.
 - **Flash safety**: `--reduced-flashing` limits full-screen brightness jumps to under 3 per second and caps glitch strength. The average luminance of the cells may rise by at most 0.25 per second, so a flash (a change of 0.1 and back) is possible at most 2.5 times per second. It does not detect small areas that flash on their own, and it measures before the post FX, which are capped instead. Scenes with strong flashing show a short warning at start.
@@ -219,21 +226,23 @@ Derived from `InputState`, deterministic, computed per tick:
 
 ## 10. GPU rendering
 
-- moderngl, OpenGL 3.3 core. Atlas in an R8 texture; `glyph` as R16UI, `fg` and `bg` as RGB8 textures of size `(cols, rows)`, updated every frame.
+- moderngl, OpenGL 3.3 core. Atlas in an R8 texture; `glyph` as R16UI and `fg` as an RGB8 texture of size `(cols, rows)`, updated every frame; `bg` is one uniform.
 - One full-screen triangle; the fragment shader finds its cell, samples coverage, blends `bg → fg`.
 - Post FX as a chain of passes with ping-pong framebuffers.
 - Rendering target is an FBO in both modes. Live blits it to the window; offline reads it back.
-- Cell size is a whole number of pixels and the atlas is rendered at exactly that size, so glyphs stay sharp. The default cell is 8×16 times the monitor's DPI scale; `--cell` sets exact pixels.
+- Cell size is a whole number of pixels and the atlas is rendered at exactly that size, so glyphs stay sharp. The default cell is 8×16 times the monitor's DPI scale. A scene can set its own with `cell` in exact pixels, and `--cell` overrides both.
+- `Scene.font = Font(bold, wide)`: `wide` fills the cell's width even if tall brackets lose a pixel. `bold` uses `JetBrainsMono-Bold.ttf` from `assets/fonts` and thickens the regular font if that file is missing.
 
 ---
 
 ## 11. Live runtime
 
-- Window via `moderngl-window`. Accumulator loop: run as many 1/60 s ticks as real time requires (at most 5, then drop time), then render once with `alpha`. Vsync is set on the GL context directly, because pyglet disables it for windowed mode on Windows 8+.
+- Window via `moderngl-window`. Accumulator loop: run as many 1/60 s ticks as real time requires (at most 5, then drop time), then render once with `alpha`. A window on the Windows desktop waits with `DwmFlush` (`runtime/pacing.py`); fullscreen and other systems use the driver's vsync, set on the GL context directly. Reason: measured on the main machine, the driver's vsync often, but not always, fell to about 22 fps while another window had the focus. In the same runs `DwmFlush` stayed at 60. What triggers the driver is not known.
 - **Input is never lost**: presses between ticks are queued and delivered to the next tick exactly once.
-- **Hot reload**: saving the scene file rebuilds the scene. The new version first runs one tick and one frame as a throwaway trial. On error the old scene keeps running and the traceback is shown in an overlay and the terminal. `save_state/load_state` carries state over when both exist.
+- **Hot reload**: saving the scene file rebuilds the scene. A scene split into several files (relative imports, a folder with `__init__.py`) reloads when any of them is saved. The new version first runs one tick and one frame as a throwaway trial. On error the old scene keeps running and the traceback is shown in an overlay and the terminal. `save_state/load_state` carries state over when both exist.
+- **Memory**: a scene with `remembers = True` keeps `save_state()` between sessions and over `F5`. It must be plain JSON. The engine writes one small file per scene to the user's data folder (`%LOCALAPPDATA%/glyphforge/memory`, or `GLYPHFORGE_DATA`), every 10 s in a background thread and when the window closes. A damaged file is renamed to `.bad`. `play --forget` deletes the memory. Stills never read it.
 - **Keys** (engine keys are F-keys, so scenes own the rest): `F1` help, `F2` debug overlay (fps, stage timings, gestures, `scene.debug()`), `F3` pause, `F4` single step, `F5` restart, `F9` start/stop recording, `F10` mute, `F11` fullscreen, `F12` screenshot. `Esc` always closes.
-- Scenes may hide the system cursor over the window and draw their own (`cursor = "scene"`). They never move or trap the real one.
+- Scenes may hide the system cursor over the window and draw their own (`cursor = "scene"`), also for a while: the engine follows the attribute every frame. They never move or trap the real one.
 
 ---
 
@@ -334,7 +343,7 @@ glyphforge/
 │   ├── audio/       synth.py, sounds.py, mixer.py
 │   ├── ui/          layout.py, text.py, hud.py, code_panel.py
 │   └── cli.py
-├── scenes/          membrane.py, playground.py, vigil/ (body.py, mind.py, scene.py), …
+├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
 ├── games/           watcher.py
 ├── scripts/         bench.py, room_demos.py
 ├── tests/
@@ -346,7 +355,7 @@ glyphforge/
 ## 18. CLI
 
 ```
-glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing]
+glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing] [--forget]
 glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json|script.py] --out out/still.png
 glyphforge replay  out/session.gfrec
 glyphforge export  out/session.gfrec --scale 2 --fps 60 --out out/session.mp4

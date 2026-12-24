@@ -6,6 +6,7 @@ from typing import Any
 
 from glyphforge.color.palette import Palette
 from glyphforge.color.presets import MONO
+from glyphforge.core.config import Font
 from glyphforge.core.context import RenderContext, UpdateContext
 from glyphforge.core.frame import Shading
 from glyphforge.core.grid import Grid
@@ -20,10 +21,14 @@ class Scene:
     palette: Palette = MONO
     ramp: Ramp = RAMPS["classic"]
     gamma: float = 1.0
+    cell: tuple[int, int] | None = None  # exact pixels; None = 8x16 times the DPI scale
+    font: Font = Font()
     hysteresis: float = 0.25
     edges: float | None = None  # draw outlines where luma changes by this much, e.g. 0.2
     flashing: bool = False  # warn at start: this scene flashes strongly
     cursor: str = "system"  # "scene" hides the system cursor over the window
+
+    remembers: bool = False  # keep save_state() between sessions; it must be plain JSON
 
     fx: Fx  # created by the engine before setup; set amounts in update
 
@@ -44,7 +49,10 @@ class Scene:
         """An event was emitted by this scene."""
 
     def save_state(self) -> dict[str, Any] | None:
-        """State to carry over a hot reload; None = start fresh."""
+        """State to carry over a hot reload; None = start fresh.
+
+        With ``remembers`` it also survives a restart (F5) and closing the window.
+        """
         return None
 
     def load_state(self, state: dict[str, Any]) -> None:

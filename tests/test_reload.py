@@ -76,3 +76,39 @@ def test_watcher_reports_a_save_once(running):
         assert not watcher.changed()
     finally:
         watcher.stop()
+
+
+@pytest.fixture
+def package(tmp_path):
+    (tmp_path / "__init__.py").write_text("")
+    (tmp_path / "part.py").write_text("VALUE = 1")
+    path = tmp_path / "scene.py"
+    path.write_text(GOOD.replace("VALUE = 1", "from .part import VALUE"), encoding="utf-8")
+    return path
+
+
+def test_package_scene_rereads_every_file(package):
+    part = package.parent / "part.py"
+    assert load_scene_class(package)().debug() == {"value": 1}
+    part.write_text("VALUE = 2")  # same size, same second: a .pyc would hide this
+    changed = load_scene_class(package)
+    assert changed().debug() == {"value": 2}
+    part.write_text("VALUE = ")
+    with pytest.raises(SceneLoadError, match="part.py"):
+        load_scene_class(package)
+    assert changed().debug() == {"value": 2}
+    assert not (package.parent / "__pycache__").exists()
+
+
+def test_watcher_covers_the_whole_package(package):
+    watcher = SceneWatcher(package, settle=0.05)
+    watcher.start()
+    try:
+        time.sleep(0.1)
+        (package.parent / "part.py").write_text("VALUE = 3")
+        deadline = time.monotonic() + 5
+        while not watcher.changed():
+            assert time.monotonic() < deadline, "save was not noticed"
+            time.sleep(0.01)
+    finally:
+        watcher.stop()

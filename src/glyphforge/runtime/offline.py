@@ -19,14 +19,15 @@ def render_still(
     scene: Scene,
     t: float,
     size: tuple[int, int] = (1600, 900),
-    cell: tuple[int, int] = DEFAULT_CELL,
+    cell: tuple[int, int] | None = None,
     source: InputSource | None = None,
     seed: int | None = None,
     reduced_flashing: bool = False,
 ) -> Image.Image:
     """Simulate ``t`` seconds of ``source`` and return the picture at that moment."""
+    cell = cell or scene.cell or DEFAULT_CELL
     viewport = Viewport(*size, cell)
-    atlas = GlyphAtlas(cell)
+    atlas = GlyphAtlas(cell, font=scene.font)
     simulation = Simulation(scene, viewport.grid(), source or NullInput(), seed)
     for _ in range(round(t * TICK_RATE)):
         simulation.tick()
@@ -34,11 +35,10 @@ def render_still(
     clock = simulation.clock
     shading = simulation.render(1.0)
     frame = composer.compose(shading, scene.fx, clock, t)
-    margin = (shading.palette or composer.palette).bg
     ctx = moderngl.create_context(standalone=True, require=330)
     try:
         renderer = GlyphRenderer(ctx, atlas)
-        renderer.draw(frame, viewport, margin, scene.fx, None, clock.tick, reduced_flashing)
+        renderer.draw(frame, viewport, scene.fx, None, clock.tick, reduced_flashing)
         image = renderer.read()
         renderer.release()
         return image
