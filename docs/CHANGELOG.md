@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- LIDLESS: level VII, both of them. Light calls the Eye and darkness lets the Still One come.
 - LIDLESS: level VI, the Still One. The Eye sleeps until the seal is taken (`eye: later` in a
   map). Doors keep the Still One out.
 - LIDLESS: level V, the stones. Walking over a stone (`O` in a map) picks it up, up to three; the

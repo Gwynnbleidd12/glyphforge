@@ -41,8 +41,8 @@ from .stones import Stone
 
 # Read while loading; saving a map reloads the game. I is about light, II about noise,
 # III about both, IV about lamps, V about stones,
-# VI about the Still One.
-LEVELS = [Level.load(f"level{n}.txt") for n in range(1, 7)]
+# VI about the Still One, VII about both at once.
+LEVELS = [Level.load(f"level{n}.txt") for n in range(1, 8)]
 
 BLOOM, BLOOM_THRESHOLD, BLOOM_RADIUS = 0.15, 0.18, 1.1
 CHROMA, CHROMA_HUNT = 0.05, 0.45

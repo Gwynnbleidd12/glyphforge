@@ -24,7 +24,10 @@ def level_six():
 
 
 def follow(sim, plan):
-    """Do the steps of a plan, then walk out. Returns the input of every tick."""
+    """Do the steps of a plan, then walk out. Returns the input of every tick.
+
+    ``lit`` takes True, False or a function of the scene; ``eye`` waits until the Eye is there.
+    """
     scene, tuning, used, lit = sim.scene, parts(sim).T, [], False
     ways_out = [("go", *scene.level.doorstep), ("go", *scene.level.exit)]
     for kind, *more in [*plan, *ways_out]:
@@ -40,6 +43,9 @@ def follow(sim, plan):
             if kind == "wait":
                 if tick >= more[0] * 60:
                     break
+            elif kind == "eye":
+                if math.dist((scene.eye.x, scene.eye.y), more) < 1.2:
+                    break
             else:
                 if math.dist(here, more) < 0.3:
                     break
@@ -49,7 +55,7 @@ def follow(sim, plan):
                 turn = float(angle_between(wanted, player.angle))
                 look = max(-90.0, min(90.0, 0.35 * turn / tuning.SENSITIVITY))
                 keys = {"w"} if abs(turn) < 0.6 else set()
-            press = frozenset({"f"} if player.lit != lit else ())
+            press = frozenset({"f"} if player.lit != (lit(scene) if callable(lit) else lit) else ())
             state = InputState(look=(look, 0.0), keys_down=press | keys, keys_pressed=press)
             used.append(state)
             sim.source.next = state
