@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.3.0 - Vigil (unreleased)
+## 0.3.0 - Vigil (2026-12-24)
 
 ### Added
 - `scenes/vigil/`: an eye that breathes, beats and blinks. It follows the cursor in small

@@ -4,7 +4,7 @@ A real-time engine for **interactive** ASCII / glyph scenes: living things made 
 that lean, ring, scar and react. Python and NumPy simulate and shade the cells; the GPU turns
 them into pixels.
 
-> Early development. v0.2 has a live window, an interaction toolkit and a playground.
+> Early development. v0.3 has a live window, an interaction toolkit, a playground and Vigil, an eye with moods.
 
 ## Try it
 
