@@ -18,6 +18,7 @@ class InputState:
     pressed: tuple[Press, ...] = ()  # in this tick, in order
     released: tuple[Press, ...] = ()
     wheel: float = 0.0
+    look: tuple[float, float] = (0.0, 0.0)  # mouse steps right and down while it is captured
     keys_down: frozenset[str] = frozenset()
     keys_pressed: frozenset[str] = frozenset()
     signals: Mapping[str, float] = field(default_factory=dict)

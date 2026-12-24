@@ -9,6 +9,7 @@ import pytest
 from glyphforge.cli import main
 from glyphforge.core.grid import Viewport
 from glyphforge.glyphs.atlas import GlyphAtlas
+from glyphforge.input.live import LiveInput
 from glyphforge.input.replay import ReplayInput
 from glyphforge.input.script import ScriptInput
 from glyphforge.input.state import InputState
@@ -178,3 +179,36 @@ def test_export_writes_a_video_with_sound(tmp_path, options):
     assert int(video["nb_frames"]) == int(options[1])
     assert abs(float(audio["duration"]) - 1.0) < 0.05
     assert not list(tmp_path.glob("*.part.mp4"))
+
+
+def test_the_motion_of_a_captured_mouse_arrives_once_and_is_recorded():
+    live = LiveInput()
+    live.turn(3.0, -1.0)
+    live.turn(2.5, 0.0)
+    first, second = live.take(1), live.take(2)
+    assert first.look == (5.5, -1.0) and second.look == (0.0, 0.0)
+    entry = json.loads(json.dumps(encode(first, InputState())))
+    assert entry == {"l": [5.5, -1.0]}
+    assert decode(entry, InputState()) == first
+    assert decode({}, first).look == (0.0, 0.0)
+    live.turn(9.0, 9.0)
+    live.discard_pending()
+    assert live.take(3).look == (0.0, 0.0)
+
+
+def test_scripts_hold_keys_and_turn():
+    code = ScriptInput().hold_keys("w", "left_shift", seconds=0.1).turn(60, over=0.1)
+    file = ScriptInput(
+        [
+            {"t": 1 / 60, "key_down": "w"},
+            {"t": 1 / 60, "key_down": "left_shift"},
+            {"t": 7 / 60, "key_up": "w"},
+            {"t": 7 / 60, "key_up": "left_shift"},
+            {"t": 7 / 60, "look": [60, 0], "over": 0.1},
+        ]
+    )
+    for script in (code, file):
+        states = [script.take(tick) for tick in range(1, 20)]
+        assert [len(s.keys_down) for s in states] == [2] * 6 + [0] * 13
+        assert [len(s.keys_pressed) for s in states] == [2] + [0] * 18
+        assert sum(s.look[0] for s in states) == pytest.approx(60)

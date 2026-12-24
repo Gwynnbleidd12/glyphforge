@@ -10,7 +10,7 @@ class LiveInput:
 
     Events may arrive at any time. Presses, releases, key presses and wheel movement are
     delivered to the next tick exactly once, even when both ends of a click fall between
-    two ticks. Positions are in scene units.
+    two ticks. So is the motion of a captured mouse. Positions are in scene units.
     """
 
     def __init__(self) -> None:
@@ -21,6 +21,7 @@ class LiveInput:
         self._released: list[Press] = []
         self._keys_pressed: set[str] = set()
         self._wheel = 0.0
+        self._look = (0.0, 0.0)
 
     @property
     def holding(self) -> bool:
@@ -53,6 +54,10 @@ class LiveInput:
         """The wheel moved."""
         self._wheel += amount
 
+    def turn(self, dx: float, dy: float) -> None:
+        """The captured mouse moved by this many of its own steps, right and down."""
+        self._look = (self._look[0] + dx, self._look[1] + dy)
+
     def key_down(self, key: str) -> None:
         """A key went down."""
         self._keys.add(key)
@@ -75,6 +80,7 @@ class LiveInput:
         self._released.clear()
         self._keys_pressed.clear()
         self._wheel = 0.0
+        self._look = (0.0, 0.0)
 
     def take(self, tick: int) -> InputState:
         """Everything since the previous tick."""
@@ -84,6 +90,7 @@ class LiveInput:
             pressed=tuple(self._pressed),
             released=tuple(self._released),
             wheel=self._wheel,
+            look=self._look,
             keys_down=frozenset(self._keys),
             keys_pressed=frozenset(self._keys_pressed),
         )

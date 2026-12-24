@@ -26,6 +26,13 @@ class Level(NamedTuple):
 
     gain: float = 0.0  # 0..1
     pitch: float = 1.0  # playback speed
+    pan: float = 0.0  # -1 left .. 1 right
+
+
+def _sides(pan: float) -> tuple[float, float]:
+    """Gain left and right, equally loud everywhere; 1 and 1 in the middle."""
+    angle = (pan + 1.0) * math.pi / 4.0
+    return math.cos(angle) * math.sqrt(2), math.sin(angle) * math.sqrt(2)
 
 
 class _Voice:
@@ -43,11 +50,11 @@ class _Voice:
 class _Hum:
     """One continuous voice."""
 
-    __slots__ = ("data", "gain", "leaving", "pitch", "pos", "volume")
+    __slots__ = ("data", "gain", "leaving", "pan", "pitch", "pos", "volume")
 
     def __init__(self, loop: Loop):
         self.data, self.volume = loop.data, loop.volume
-        self.pos, self.gain, self.pitch = 0.0, 0.0, 1.0
+        self.pos, self.gain, self.pitch, self.pan = 0.0, 0.0, 1.0, 0.0
         self.leaving = False
 
 
@@ -87,10 +94,9 @@ class Mixer:
         gain = sound.volume * (0.15 + 0.85 * strength) * rng.uniform(0.92, 1.0)
         pos = data.get("pos")
         side = max(-1.0, min(1.0, 0.7 * pos[0] / aspect)) if pos else 0.0
-        angle = (side + 1.0) * math.pi / 4.0  # equal power
         variant = sound.variants[int(rng.integers(len(sound.variants)))]
-        left, right = gain * math.cos(angle) * math.sqrt(2), gain * math.sin(angle) * math.sqrt(2)
-        voice = _Voice(variant, 2.0 ** (semitones / 12.0), left, right, wait)
+        left, right = _sides(side)
+        voice = _Voice(variant, 2.0 ** (semitones / 12.0), gain * left, gain * right, wait)
         self._queue.append(("play", voice))
 
     def reseed(self, seed: int) -> None:
@@ -123,7 +129,7 @@ class Mixer:
         for name, hum in self._hums.items():
             self._mix_hum(hum, levels.get(name, Level()), out)
         for hum in self._leaving:
-            self._mix_hum(hum, Level(0.0, hum.pitch), out)
+            self._mix_hum(hum, Level(0.0, hum.pitch, hum.pan), out)
         self._leaving = [hum for hum in self._leaving if hum.gain > 1e-4]
         self._finish(out)
 
@@ -185,12 +191,18 @@ class Mixer:
         k = 1.0 - math.exp(-n / (0.05 * RATE))
         gain = hum.gain + (hum.volume * min(1.0, max(0.0, level.gain)) - hum.gain) * k
         pitch = hum.pitch + (min(4.0, max(0.25, level.pitch)) - hum.pitch) * k
+        pan = hum.pan + (min(1.0, max(-1.0, level.pan)) - hum.pan) * k
         if gain > 1e-5 or hum.gain > 1e-5:
             x = self._read(hum.data, hum.pos, pitch, n, loop=True)
             x *= hum.gain + (gain - hum.gain) * self._ramp[:n] * (MAX_BLOCK / n)
-            out += x[:, None]
+            if pan == 0.0 and hum.pan == 0.0:
+                out += x[:, None]
+            else:
+                ramp = self._ramp[:n] * (MAX_BLOCK / n)
+                for channel, a, b in zip((0, 1), _sides(hum.pan), _sides(pan), strict=True):
+                    out[:, channel] += x * (a + (b - a) * ramp)
         hum.pos = (hum.pos + pitch * n) % len(hum.data)
-        hum.gain, hum.pitch = gain, pitch
+        hum.gain, hum.pitch, hum.pan = gain, pitch, pan
 
     def _finish(self, out: np.ndarray) -> None:
         """Volume, limiter, and a last safety that makes CEILING a promise."""

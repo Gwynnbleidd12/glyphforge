@@ -14,8 +14,8 @@ RING = (0.5, 2.2)  # radius in cell heights, at the start and at the end
 
 
 def pointer(simulation: Simulation, view: Viewport) -> Pointer | None:
-    """The hand at the current tick. A scene that draws its own cursor gets none."""
-    if simulation.scene.cursor == "scene":
+    """The hand at the current tick. A scene without the system cursor gets none."""
+    if simulation.scene.cursor in ("scene", "captured"):
         return None
     cell, state = view.cell[1], simulation.input
     size = SIZE * cell * (PRESSED if state.buttons else 1.0)

@@ -207,3 +207,20 @@ def test_without_a_package_or_a_device_it_is_just_silent(monkeypatch):
     for output in (missing, refused):
         assert output.problem and not output.active
         output.close()
+
+
+def test_a_hum_comes_from_its_side():
+    def sides(pan):
+        mixer = Mixer()
+        mixer.set_loops({"hum": sounds.drone()})
+        mixer.set_levels({"hum": Level(1.0, 1.0, pan)})
+        out = np.zeros((s.RATE, 2), np.float32)
+        for start in range(0, s.RATE, 800):
+            mixer.render(out[start : start + 800])
+        return np.sqrt((out[s.RATE // 2 :] ** 2).mean(axis=0))
+
+    left, right = sides(0.0)
+    assert left == right > 0.0
+    left, right = sides(-0.9)
+    assert left > 5 * right
+    assert sides(0.9)[1] == pytest.approx(left)

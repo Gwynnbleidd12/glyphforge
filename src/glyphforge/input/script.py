@@ -14,6 +14,9 @@ units (origin at the center, y down in -1..1)::
       {"t": 0.9, "release": "left"},
       {"t": 1.5, "poke": [0.2, -0.3]},
       {"t": 2.0, "key": "space"},
+      {"t": 2.1, "key_down": "w"},
+      {"t": 2.2, "look": [300, 0], "over": 0.5},
+      {"t": 2.4, "key_up": "w"},
       {"t": 2.5, "leave": true}
     ]
 """
@@ -32,7 +35,7 @@ from glyphforge.input.state import InputState, Press
 Point = tuple[float, float]
 
 _POKE_TICKS = 4
-_KINDS = {"move", "press", "release", "poke", "key", "leave"}
+_KINDS = {"move", "press", "release", "poke", "key", "key_down", "key_up", "look", "leave"}
 
 
 def _ticks(seconds: float) -> int:
@@ -49,6 +52,7 @@ class ScriptInput:
         self._cursor: Point | None = None
         self._glide: tuple[Point, Point, int, int] | None = None
         self._buttons: set[str] = set()
+        self._keys: set[str] = set()
         for event in sorted(events or [], key=lambda e: e.get("t", 0.0)):
             self._add_event(event)
 
@@ -116,6 +120,20 @@ class ScriptInput:
         self._put("key", name)
         return self.wait(1.0 / TICK_RATE)
 
+    def hold_keys(self, *names: str, seconds: float) -> ScriptInput:
+        """Keep one or more keys down for a while."""
+        for name in names:
+            self._put("key_down", name)
+        self.wait(seconds)
+        for name in names:
+            self._put("key_up", name)
+        return self
+
+    def turn(self, right: float, down: float = 0.0, over: float = 0.0) -> ScriptInput:
+        """Move a captured mouse by this many of its steps, evenly spread over the time."""
+        self._put_look(self._now, (right, down), _ticks(over))
+        return self.wait(max(over, 1.0 / TICK_RATE))
+
     def leave(self) -> ScriptInput:
         """Take the cursor out of the window."""
         self._put("leave", True)
@@ -123,6 +141,11 @@ class ScriptInput:
 
     def _put(self, kind: str, value: object, duration: int = 0) -> None:
         self._events[self._now].append((kind, value, duration))
+
+    def _put_look(self, first: int, by: Point, ticks: int) -> None:
+        ticks = max(1, ticks)
+        for tick in range(first, first + ticks):
+            self._events[tick].append(("look", (by[0] / ticks, by[1] / ticks), 0))
 
     def _add_event(self, event: dict) -> None:
         kinds = _KINDS & event.keys()
@@ -135,6 +158,8 @@ class ScriptInput:
             self._events[tick].append(("move", event["poke"], 0))
             self._events[tick].append(("press", "left", 0))
             self._events[tick + _POKE_TICKS].append(("release", "left", 0))
+        elif kind == "look":
+            self._put_look(tick, event["look"], _ticks(event.get("over", 0.0)))
         else:
             self._events[tick].append((kind, event[kind], _ticks(event.get("over", 0.0))))
 
@@ -145,6 +170,7 @@ class ScriptInput:
         pressed: list[Press] = []
         released: list[Press] = []
         keys: set[str] = set()
+        look = (0.0, 0.0)
         self._advance_glide(tick)
         for kind, value, duration in self._events.get(tick, ()):
             if kind == "move":
@@ -153,6 +179,13 @@ class ScriptInput:
                 self._cursor, self._glide = None, None
             elif kind == "key":
                 keys.add(str(value))
+            elif kind == "key_down":
+                self._keys.add(str(value))
+                keys.add(str(value))
+            elif kind == "key_up":
+                self._keys.discard(str(value))
+            elif kind == "look":
+                look = (look[0] + float(value[0]), look[1] + float(value[1]))
             else:
                 x, y = self._cursor or (0.0, 0.0)
                 if kind == "press":
@@ -166,7 +199,8 @@ class ScriptInput:
             buttons=frozenset(self._buttons),
             pressed=tuple(pressed),
             released=tuple(released),
-            keys_down=frozenset(keys),
+            look=look,
+            keys_down=frozenset(keys | self._keys),
             keys_pressed=frozenset(keys),
         )
 

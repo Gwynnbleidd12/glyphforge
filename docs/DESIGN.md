@@ -78,6 +78,7 @@ class InputState:                    # raw input for ONE tick
     pressed: tuple[tuple[str, float, float], ...]   # (button, x, y) this tick
     released: tuple[tuple[str, float, float], ...]
     wheel: float
+    look: tuple[float, float]                  # motion of a captured mouse, in its own steps
     keys_down: frozenset[str]
     keys_pressed: frozenset[str]
     signals: Mapping[str, float]               # "mic_level", "face_x", … (phase 6)
@@ -196,6 +197,13 @@ Derived from `InputState`, deterministic, computed per tick:
 6. **Not repetitive**: the tenth poke is not the same as the first.
 7. **Drawn with characters**: characters make the picture; the background is one color in the whole frame. A reaction shows in which characters appear, how full they are and what color they have, never in a painted cell.
 
+### 7.4 First-person worlds (`world/`)
+For games seen from inside. The module says what is where; how it looks is up to the game.
+- `Map`: square tiles read from text, with marked places. A bad map is refused with the line and column. Text files are read while the scene file loads, never during play.
+- `look(map, camera, grid)`: one ray per column of cells, all at once, gives a `View`: wall distance, position on the wall, floor position and depth for every cell. `billboard` places a flat thing in it and cuts away what walls hide.
+- `slide` moves a round body along walls, `sees` and `clear` test straight lines, `lit` finds the cells a small lamp reaches, `path` and `steps_to` search the tiles (BFS, remembered per goal).
+- `bodies/` holds creatures that more than one scene draws. `EyeBody` is the eye of Vigil; it works on any window of cells.
+
 ---
 
 ## 8. Glyphs and color
@@ -239,16 +247,17 @@ Derived from `InputState`, deterministic, computed per tick:
 
 - Window via `moderngl-window`. Accumulator loop: run as many 1/60 s ticks as real time requires (at most 5, then drop time), then render once with `alpha`. A window on the Windows desktop waits with `DwmFlush` (`runtime/pacing.py`); fullscreen and other systems use the driver's vsync, set on the GL context directly. Reason: measured on the main machine, the driver's vsync often, but not always, fell to about 22 fps while another window had the focus. In the same runs `DwmFlush` stayed at 60. What triggers the driver is not known.
 - **Input is never lost**: presses between ticks are queued and delivered to the next tick exactly once.
-- **Hot reload**: saving the scene file rebuilds the scene. A scene split into several files (relative imports, a folder with `__init__.py`) reloads when any of them is saved. The new version first runs one tick and one frame as a throwaway trial. On error the old scene keeps running and the traceback is shown in an overlay and the terminal. `save_state/load_state` carries state over when both exist.
+- **Hot reload**: saving the scene file rebuilds the scene. A scene split into several files (relative imports, a folder with `__init__.py`) reloads when any of them, or a `.txt` file such as a map, is saved. The new version first runs one tick and one frame as a throwaway trial. On error the old scene keeps running and the traceback is shown in an overlay and the terminal. `save_state/load_state` carries state over when both exist.
 - **Memory**: a scene with `remembers = True` keeps `save_state()` between sessions and over `F5`. It must be plain JSON. The engine writes one small file per scene to the user's data folder (`%LOCALAPPDATA%/glyphforge/memory`, or `GLYPHFORGE_DATA`), every 10 s in a background thread and when the window closes. A damaged file is renamed to `.bad`. `play --forget` deletes the memory. Stills never read it.
-- **Keys** (engine keys are F-keys, so scenes own the rest): `F1` help, `F2` debug overlay (fps, stage timings, gestures, `scene.debug()`), `F3` pause, `F4` single step, `F5` restart, `F9` start/stop recording, `F10` mute, `F11` fullscreen, `F12` screenshot. `Esc` always closes.
-- Scenes may hide the system cursor over the window and draw their own (`cursor = "scene"`), also for a while: the engine follows the attribute every frame. They never move or trap the real one.
+- **Keys** (engine keys are F-keys, so scenes own the rest): `F1` help, `F2` debug overlay (fps, stage timings, gestures, `scene.debug()`), `F3` pause, `F4` single step, `F5` restart, `F9` start/stop recording, `F10` mute, `F11` fullscreen, `F12` screenshot. `Esc` closes, except while a game holds the mouse.
+- Scenes may hide the system cursor over the window and draw their own (`cursor = "scene"`), also for a while: the engine follows the attribute every frame.
+- **Captured mouse**: a scene with `cursor = "captured"` starts paused. A click gives it the mouse and runs it; that click is not input. Motion then arrives in `InputState.look`, in steps of the mouse and not in pixels, so window size and DPI do not matter. It adds up between ticks and is delivered once. `Esc`, `F3`, an error or losing the focus give the mouse back and pause; a second `Esc` closes. Scenes cannot capture it on their own. `look` is part of recordings, and replays never capture.
 
 ---
 
 ## 12. Record, replay, export
 
-- A recording stores **input, not pixels**: JSON Lines (`.gfrec`) with a header (engine version, scene path, scene file hash, seed, window size, grid, initial saved state) and one compact entry per tick that changed.
+- A recording stores **input, not pixels**: JSON Lines (`.gfrec`) with a header (engine version, scene path, hash of the scene's code and `.txt` files, seed, window size, grid, initial saved state) and one compact entry per tick that changed.
 - Replay feeds the same ticks to the same scene, so state evolves identically.
 - Export re-simulates at 60 Hz and draws at 30 or 60 fps at any pixel size **with the same aspect ratio**. For Shorts, record in a 9:16 window (`--size shorts`).
 - The grid of the recording is kept on export; a larger output means larger, sharper cells.
@@ -264,7 +273,7 @@ Derived from `InputState`, deterministic, computed per tick:
 ## 13. Audio
 
 - `scene.sounds` maps event names to sounds: `{"poke": sounds.flesh(), "beat": sounds.heart()}`. `strength` in the event data changes volume and pitch, `pos` the side it comes from. Every sound has four variants and a small random detune.
-- `scene.voices` holds continuous sounds (`Loop`); `scene.voice_levels()` returns a `Level(gain, pitch)` for each and only reads state. `Cut` instead of a sound silences everything that plays.
+- `scene.voices` holds continuous sounds (`Loop`); `scene.voice_levels()` returns a `Level(gain, pitch, pan)` for each and only reads state. `Cut` instead of a sound silences everything that plays.
 - `audio/synth.py` renders every sound once, before playing. `Mixer.render` runs in the `sounddevice` callback: no locks (a queue in, single values replaced), reused buffers, at most 24 one-shots. A limiter with a soft last stage keeps every sample below -1 dB.
 - On Windows the WASAPI device is used; the default API adds about 90 ms. Target latency under 50 ms.
 - Offline, `audio/director.py: record` runs the same mixer tick by tick, sample-accurate and repeatable (`glyphforge wav`). Without an audio device or without `sounddevice` the engine runs silently.
@@ -313,6 +322,14 @@ Measured in v0.2, `scenes/playground.py` at 200×56 cells, 1600×900, live windo
 
 GPU with all five post FX: 2.24 / 2.60 ms when frames run back to back. With idle gaps between frames the integrated GPU lowers its clock and the same work was measured at up to 7.03 / 12.51 ms, so judge it by dropped frames in the live window, not by this number alone.
 
+Measured in v0.6, `games/lidless/scene.py` at 160×52 cells, 1600×900, live window with vsync, sound and recording on, 15 s played by `scripts/lidless_walk.py`, median / p95 ms:
+
+| Moment | update | render | mapper + cell FX |
+|---|---|---|---|
+| Eye far away | 0.17 / 0.33 | 2.55 / 4.33 | 0.16 / 0.20 |
+| Eye close, hunting | 0.14 / 0.23 | 5.29 / 6.27 | 0.15 / 0.28 |
+| Caught, Eye over the whole screen | 0.07 / 0.12 | 3.50 / 7.25 | 0.16 / 0.23 |
+
 If a scene is too slow, in this order: precompute in `setup`, float32 everywhere, reuse buffers, compute noise at half resolution, fewer cells. Numba only if all of that fails.
 
 ---
@@ -341,19 +358,20 @@ glyphforge/
 │   ├── fields/      math.py, shapes.py, noise.py
 │   ├── scene/       scene.py, loader.py
 │   ├── input/       state.py, live.py, gestures.py, script.py, replay.py, sensors.py
+│   ├── bodies/      eye.py (shared by Vigil and LIDLESS)
 │   ├── react/       springs.py, timers.py, drives.py, states.py, buffers.py, ripples.py, particles.py
 │   ├── fx/          base.py, cell.py, post.py (settings), safety.py
 │   ├── gpu/         renderer.py, postchain.py, shaders/
 │   ├── runtime/     simulation.py, compose.py, live.py, offline.py, reload.py, overlay.py, pointer.py
 │   ├── sources/     image, video, webcam → Shading (Senses, last)
-│   ├── world/       first-person worlds: maps, rays, billboards, collision, paths (v0.6)
+│   ├── world/       map.py, view.py, move.py, sight.py, paths.py
 │   ├── record/      recording.py, video.py
 │   ├── audio/       synth.py, sounds.py, mixer.py, output.py, director.py
 │   ├── ui/          layout.py, text.py, hud.py, code_panel.py, panels.py
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
-├── games/           lidless/ (design: docs/games/LIDLESS.md)
-├── scripts/         bench.py, room_demos.py
+├── games/           lidless/ (scene.py, player.py, eye.py, level.py, look.py, tuning.py, prototype.txt; design: docs/games/LIDLESS.md)
+├── scripts/         bench.py, room_demos.py, vigil_poses.py, vigil_reactions.py, lidless_walk.py
 ├── tests/
 └── out/             (gitignored)
 ```
@@ -364,6 +382,7 @@ glyphforge/
 
 ```
 glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing] [--forget] [--no-audio] [--volume 0.7] [--layout scene|code] [--handle @you]
+glyphforge play    games/lidless/scene.py
 glyphforge wav     scenes/vigil/scene.py --t 10 [--input script.json|script.py] --out out/sound.wav
 glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json|script.py] --out out/still.png
 glyphforge replay  out/session.gfrec [--no-audio] [--volume 0.7] [--seconds N]

@@ -2,7 +2,7 @@
 
 A tick only stores what is different from the tick before, under short names: ``c`` cursor,
 ``b`` buttons, ``k`` keys down, ``s`` signals (these stay until they change), ``p`` pressed,
-``r`` released, ``q`` keys pressed, ``w`` wheel (these belong to one tick).
+``r`` released, ``q`` keys pressed, ``w`` wheel, ``l`` look (these belong to one tick).
 """
 
 from __future__ import annotations
@@ -36,9 +36,12 @@ def scene_files(scene: Path) -> list[Path]:
 
 
 def scene_hash(scene: Path) -> str:
-    """Changes when the code of the scene changes. Line endings do not count."""
+    """Changes when the code or a text file of the scene changes. Line endings do not count."""
     digest = hashlib.sha256()
-    for path in scene_files(scene):
+    files = scene_files(scene)
+    if len(files) > 1:
+        files += sorted(files[0].parent.glob("*.txt"))  # maps
+    for path in files:
         digest.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()[:16]
 
@@ -182,18 +185,22 @@ def encode(now: InputState, before: InputState) -> dict[str, Any]:
         entry["q"] = sorted(now.keys_pressed)
     if now.wheel:
         entry["w"] = now.wheel
+    if now.look != (0.0, 0.0):
+        entry["l"] = now.look
     return entry
 
 
 def decode(entry: dict[str, Any], before: InputState) -> InputState:
     """The opposite of :func:`encode`."""
     cursor = entry.get("c", before.cursor)
+    right, down = entry.get("l", (0.0, 0.0))
     return InputState(
         cursor=None if cursor is None else (float(cursor[0]), float(cursor[1])),
         buttons=frozenset(entry.get("b", before.buttons)),
         pressed=tuple((str(b), float(x), float(y)) for b, x, y in entry.get("p", ())),
         released=tuple((str(b), float(x), float(y)) for b, x, y in entry.get("r", ())),
         wheel=float(entry.get("w", 0.0)),
+        look=(float(right), float(down)),
         keys_down=frozenset(entry.get("k", before.keys_down)),
         keys_pressed=frozenset(entry.get("q", ())),
         signals=dict(entry.get("s", before.signals)),

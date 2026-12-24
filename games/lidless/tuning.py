@@ -1,0 +1,64 @@
+"""Every number that decides how LIDLESS feels. Save this file while playing to try a change.
+
+Distances are in map tiles, times in seconds, speeds in tiles per second.
+"""
+
+# --- you ---------------------------------------------------------------------------------
+WALK = 1.9
+RUN = 3.3
+START_TIME = 0.10  # how long it takes to get up to speed, and to stop
+BODY = 0.24  # half width; doors are 1 wide
+SENSITIVITY = 0.0022  # radians per mouse step
+FOV = 74.0  # degrees
+SWAY = 0.022  # how far the head moves up and down while walking; 0 turns it off
+STRIDE = 1.5  # tiles per sway
+
+# --- the lantern ---------------------------------------------------------------------------
+LIGHT = 1.25  # brightness right in front of you
+FALLOFF = 0.05  # how fast it gets dark with distance
+LIGHT_RADIUS = 11.0  # nothing is lit beyond this
+BEAM = (0.75, 0.60)  # how narrow the light is, across and up; 0 is even
+FLICKER = 0.05
+
+# --- what the Eye notices ------------------------------------------------------------------
+NOTICE_LIT = 9.0  # sees you from here while the lantern is on
+NOTICE_DARK = 1.5  # and while it is off
+VIEW_ANGLE = 110.0  # degrees, the cone that follows its gaze
+TOUCH = 0.8  # bumping into it is noticed from any side
+NOISE_EVERY = 0.40  # seconds between running steps
+NOISE_REACH = 14.0  # tiles to walk, not through walls
+
+# --- how the Eye behaves -------------------------------------------------------------------
+WARNING = 0.8  # seconds it must see you before it hunts; never below FAIR
+FAIR = 0.6
+FORGETS = 1.6  # seconds until a glimpse is forgotten again
+SUSPICIOUS = 3.0  # stares at a light that is gone, then gives up
+LISTENS = 1.0  # stares towards a noise, then goes there
+LOSES = 0.35  # seconds out of sight before a hunt becomes a search
+SEARCH = 8.0  # seconds of looking around at the last known place
+CORNERS = 3  # places it checks nearby
+REST = 1.3  # seconds at a waypoint
+PATROL_SPEED = 1.2
+SEARCH_SPEED = 1.6
+HUNT_SPEED = 2.4  # between WALK and RUN
+CATCH = 0.75  # this close during a hunt
+
+# --- what the Eye looks like ---------------------------------------------------------------
+EYE_SIZE = 1.9  # tiles from corner to corner
+GLOW = 0.9  # its red light on the walls, on patrol
+GLOW_SHARP = 1.6  # and when it has noticed something
+GLOW_RADIUS = 4.8
+PUPIL_WIDE = 0.40
+PUPIL_NARROW = 0.14
+
+# --- sound ---------------------------------------------------------------------------------
+HEART = (54.0, 150.0)  # beats per minute, Eye far away and right here
+HEART_LOUD = (0.12, 0.85)
+HEAR_EYE = (13.0, 1.5)  # the two distances for everything above and below
+DRONE = (0.10, 0.95)
+DRONE_BEHIND = 0.6  # quieter when it is behind you, so you can tell
+
+# --- the level -----------------------------------------------------------------------------
+REACH = 0.7  # takes the seal and opens the gate from here
+CAUGHT_TIME = 1.8  # until the level starts again; at most 2
+ESCAPED_TIME = 5.0

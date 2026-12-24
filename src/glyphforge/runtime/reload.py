@@ -65,7 +65,8 @@ def reload(
 class SceneWatcher:
     """Watches a scene from a background thread; the main loop polls :meth:`changed`.
 
-    A scene in a package (a folder with ``__init__.py``) is watched as a whole.
+    A scene in a package (a folder with ``__init__.py``) is watched as a whole, text files such
+    as maps included.
     """
 
     def __init__(
@@ -110,6 +111,6 @@ class SceneWatcher:
                 self._touched = self._clock()
 
     def _matters(self, path: Path) -> bool:
-        if self._whole_folder and path.suffix.lower() == ".py":
+        if self._whole_folder and path.suffix.lower() in (".py", ".txt"):
             return True
         return path.name.lower() == self.path.name.lower()

@@ -113,6 +113,7 @@ class LiveApp:
         self.error: str | None = None  # last reload error, or why the scene stopped
         self.crashed = False
         self.recorder: Recorder | None = None
+        self.captured = False  # the mouse belongs to the scene
         self._steps = 0
         self._quit = False
         self._notice = ("F1 help", perf_counter() + _NOTICE_SECONDS)
@@ -131,6 +132,7 @@ class LiveApp:
         except SceneLoadError:
             self.window.close()
             raise
+        self.paused = self._wants_mouse()  # a game starts with a click
         self._apply_cursor()
         self.mixer = Mixer(self.simulation.seed, volume)
         self.director = Director(self.mixer)
@@ -200,6 +202,7 @@ class LiveApp:
                 self._frame_step(elapsed)
         finally:
             self._stop_recording()
+            self.capture(False)
             if self.sound:
                 self.sound.close()
             self._remember(wait=True)
@@ -381,7 +384,7 @@ class LiveApp:
             return
         self._replace(result)
         self.recorder = recorder
-        self.paused = False
+        self.paused = self._wants_mouse() and not self.captured
         self._say(note, 3.5)
 
     def _stop_recording(self) -> None:
@@ -466,9 +469,29 @@ class LiveApp:
 
     def _apply_cursor(self) -> None:
         """Show or hide the system cursor. A scene may change its mind while it runs."""
+        if self.captured:
+            if self._wants_mouse() and not self.crashed:
+                return  # it is hidden and held
+            self.capture(False)
         visible = self.simulation.scene.cursor != "scene"
         if self.window.cursor != visible:
             self.window.cursor = visible
+
+    def _wants_mouse(self) -> bool:
+        return self.simulation.scene.cursor == "captured" and self.replay is None
+
+    def capture(self, on: bool) -> None:
+        """Give the mouse to the scene and run, or take it back and pause."""
+        if on == self.captured:
+            return
+        self.captured = on
+        self.window.mouse_exclusivity = on
+        self.input.release_all()
+        if on:
+            self.input.discard_pending()
+            self.input.move(0.0, 0.0)  # a captured mouse has no place, only motion
+        if self._wants_mouse():
+            self.paused = not on
 
     # -- overlays ----------------------------------------------------------------------
 
@@ -502,6 +525,9 @@ class LiveApp:
             frame = overlay.draw_panel(frame, atlas, lines, -2, 2, overlay.ERROR)
         elif self.replay and self.simulation.tick_count >= self.replay.ticks:
             frame = overlay.draw_panel(frame, atlas, ["END OF REPLAY  F5 again"], -2, 2)
+        elif self._wants_mouse() and not self.captured:
+            line = "CLICK to play  Esc close"
+            frame = overlay.draw_panel(frame, atlas, [line], -2, 2)
         elif self.paused:
             frame = overlay.draw_panel(frame, atlas, ["PAUSED  F3 resume  F4 step"], -2, 2)
         elif now < self._notice[1]:
@@ -569,18 +595,29 @@ class LiveApp:
             elif action == release:
                 self.input.key_up(name)
 
-        def on_move(x: float, y: float, _dx: float, _dy: float) -> None:
-            if self._over_scene(x, y) or self.input.holding:
+        def on_move(x: float, y: float, dx: float, dy: float) -> None:
+            if self.captured:
+                self.input.turn(dx, dy)
+            elif self._over_scene(x, y) or self.input.holding:
                 self.input.move(*self._to_scene(x, y))
             else:
                 self.input.leave()  # over the code or a black bar
 
         def on_press(x: float, y: float, button: int) -> None:
+            if self.captured:
+                self.input.press(_BUTTONS[button], 0.0, 0.0)
+                return
+            if self._wants_mouse():
+                self.capture(True)  # this click is not for the scene
+                return
             if not self._over_scene(x, y):
                 return
             self.input.press(_BUTTONS[button], *self._to_scene(x, y))
 
         def on_release(x: float, y: float, button: int) -> None:
+            if self.captured:
+                self.input.release(_BUTTONS[button], 0.0, 0.0)
+                return
             self.input.release(_BUTTONS[button], *self._to_scene(x, y))
             if not self._over_scene(x, y):
                 self.input.leave()
@@ -593,9 +630,13 @@ class LiveApp:
         window.mouse_scroll_event_func = lambda _dx, dy: self.input.scroll(dy)
         # moderngl-window has no hooks for these two.
         window._window.push_handlers(
-            on_mouse_leave=lambda _x, _y: self.input.leave(),
-            on_deactivate=self.input.release_all,
+            on_mouse_leave=lambda _x, _y: self.captured or self.input.leave(),
+            on_deactivate=self._lose_focus,
         )
+
+    def _lose_focus(self) -> None:
+        self.input.release_all()
+        self.capture(False)
 
     def _to_scene(self, x: float, y: float) -> tuple[float, float]:
         return self.viewport.to_scene(*self._to_picture(x, y))
@@ -616,12 +657,17 @@ class LiveApp:
     def on_engine_key(self, name: str) -> None:
         """React to an F-key or Esc. Scenes never see these."""
         if name == "escape":
-            self._quit = True
+            if self.captured:
+                self.capture(False)
+            else:
+                self._quit = True
         elif name == "f1":
             self.show_help = not self.show_help
         elif name == "f2":
             self.show_debug = not self.show_debug
             self._debug_due = 0.0
+        elif name == "f3" and self._wants_mouse():
+            self.capture(not self.captured)
         elif name == "f3":
             self.paused = not self.paused
             if not self.paused:

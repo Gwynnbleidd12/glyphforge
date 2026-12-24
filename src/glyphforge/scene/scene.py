@@ -30,7 +30,9 @@ class Scene:
     hysteresis: float = 0.25
     edges: float | None = None  # draw outlines where luma changes by this much, e.g. 0.2
     flashing: bool = False  # warn at start: this scene flashes strongly
-    cursor: str = "system"  # "scene" hides the system cursor over the window
+    # "scene" hides the system cursor over the window. "captured" takes the mouse after a click
+    # and reports its motion in ctx.input.look, until Esc gives it back.
+    cursor: str = "system"
 
     remembers: bool = False  # keep save_state() between sessions; it must be plain JSON
 

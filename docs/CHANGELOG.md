@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.6.0 - LIDLESS prototype (unreleased)
+
+### Added
+- `games/lidless`: one map, one seal, one exit, and an Eye that sees your lantern.
+- `glyphforge.world`: maps from text, a raycaster at cell resolution with depth, billboards,
+  collision, line of sight, small lamps with shadows, shortest paths.
+- Games can take the mouse (`cursor = "captured"`); its motion is in `InputState.look` and in
+  recordings. `Esc` gives it back and pauses.
+- Continuous sounds have a side: `Level(gain, pitch, pan)`.
+- Scripts can hold keys and turn a captured mouse.
+
+### Changed
+- The eye moved from `scenes/vigil` to `glyphforge.bodies`. Vigil looks exactly as before.
+- Saving a `.txt` file next to a scene reloads it and counts for the hash in recordings.
+
 ## 0.5.0 - Record + export (2026-12-24)
 
 ### Added

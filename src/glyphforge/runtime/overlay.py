@@ -19,6 +19,7 @@ HELP = [
     "F5  restart       F11 fullscreen",
     "F9  record        F10 mute",
     "F12 screenshot    Esc close",
+    "A game takes the mouse: Esc lets go first.",
     "Saving the scene file reloads it.",
 ]
 
