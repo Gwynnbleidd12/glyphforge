@@ -93,6 +93,10 @@ class Mixer:
         voice = _Voice(variant, 2.0 ** (semitones / 12.0), left, right, wait)
         self._queue.append(("play", voice))
 
+    def reseed(self, seed: int) -> None:
+        """Repeat the small random variations from the start."""
+        self._rng = np.random.default_rng((seed, 77))
+
     def set_loops(self, loops: Mapping[str, Loop]) -> None:
         """Choose the continuous voices. They start silent."""
         self._queue.append(("loops", dict(loops)))

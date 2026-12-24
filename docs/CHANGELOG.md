@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.5.0 - Record + export (unreleased)
+
+### Added
+- `F9` records a session as input (`.gfrec`); `glyphforge replay` plays it again exactly.
+- `glyphforge export` turns it into an MP4 with sound, at 30 or 60 fps and any size of the
+  same shape, with a drawn pointer.
+- `play --layout code --handle @you`: the source of the scene, with the running part lit.
+  Scenes name parts with `# @mark event`.
+- Vigil has marks.
+
+### Changed
+- `--size shorts`, `square` and `landscape` always draw the full number of pixels and show
+  them smaller in the window.
+- `Simulation.listener` became `follow` and `ignore`, so several parts can listen.
+
 ## 0.4.0 - Audio (2026-12-24)
 
 ### Added

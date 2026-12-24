@@ -19,6 +19,8 @@ from glyphforge.scene.scene import Scene
 
 _EVENT_HISTORY = 64
 
+Listener = Callable[[str, dict[str, Any]], None]
+
 
 class Event(NamedTuple):
     """Something a scene announced with ``ctx.emit``."""
@@ -57,7 +59,11 @@ class Simulation:
         self.gestures = Gestures()
         self.tick_count = 0
         self.events: list[Event] = []  # most recent last
-        self.listener: Callable[[str, dict[str, Any]], None] | None = None  # hears every event
+        self.limit: int | None = None  # the last tick that `advance` may run
+        self.input = InputState()  # of the last tick
+        self.last_press: tuple[int, float, float] | None = None  # (tick, x, y)
+        self._listeners: list[Listener] = []
+        self._steppers: list[Callable[[], None]] = []
         self._rng = np.random.default_rng(self.seed)
         self._accumulator = 0.0
         scene.fx = Fx()
@@ -75,6 +81,19 @@ class Simulation:
         """What the cell effects need to be repeatable."""
         return CellClock(self.seed, self.tick_count)
 
+    def follow(self, listener: Listener, step: Callable[[], None] | None = None) -> None:
+        """Call ``listener(name, data)`` for every event and ``step()`` after every tick."""
+        self._listeners.append(listener)
+        if step is not None:
+            self._steppers.append(step)
+
+    def ignore(self, listener: Listener, step: Callable[[], None] | None = None) -> None:
+        """Undo :meth:`follow`."""
+        if listener in self._listeners:
+            self._listeners.remove(listener)
+        if step in self._steppers:
+            self._steppers.remove(step)
+
     def render_time(self, alpha: float) -> float:
         """Simulated seconds shown by a frame drawn at ``alpha``."""
         return max(0.0, (self.tick_count - 1 + alpha) * DT)
@@ -82,9 +101,13 @@ class Simulation:
     def tick(self) -> None:
         """Advance by exactly one tick."""
         self.tick_count += 1
-        state = self.source.take(self.tick_count)
+        self.input = state = self.source.take(self.tick_count)
+        if state.pressed:
+            self.last_press = (self.tick_count, *state.pressed[-1][1:])
         self.gestures.update(state, DT)
         self.scene.update(self._context(state))
+        for step in self._steppers:
+            step()
 
     def advance(self, elapsed: float) -> int:
         """Run the ticks that ``elapsed`` real seconds ask for; returns how many ran.
@@ -95,6 +118,8 @@ class Simulation:
         due = int(self._accumulator / DT)
         self._accumulator -= due * DT
         due = min(due, MAX_TICKS_PER_FRAME)
+        if self.limit is not None:
+            due = max(0, min(due, self.limit - self.tick_count))
         for _ in range(due):
             self.tick()
         return due
@@ -131,6 +156,6 @@ class Simulation:
     def _emit(self, name: str, **data: Any) -> None:
         self.events.append(Event(self.tick_count, name, data))
         del self.events[:-_EVENT_HISTORY]
-        if self.listener is not None:
-            self.listener(name, data)
+        for listener in self._listeners:
+            listener(name, data)
         self.scene.on_event(name, data)

@@ -92,6 +92,7 @@ class Reflexes:
             mark.age += dt
             mark.strength += (mark.scar - mark.strength) * dt / MARK_HEALS
 
+    # @mark flinch
     def poke(self, strength):
         """Flinch. ``strength`` 0..1."""
         soft, hard = FLINCH_LASTS

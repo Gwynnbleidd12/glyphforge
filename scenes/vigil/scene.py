@@ -139,6 +139,7 @@ class Vigil(Scene):
         dx, dy = gx - x, gy - y
         size = math.hypot(dx, dy)
         away = (dx / size, dy / size) if size > 0.02 else (0.0, 1.0)
+        # @mark growl
         if feeling == "anger":  # it no longer looks away, it looks at you
             away = (-away[0], -away[1])
         self.gaze.recoil(away, RECOIL * strength)
@@ -155,6 +156,7 @@ class Vigil(Scene):
         stubborn = 1.0 if self.mind.mood == "furious" else 0.0
         held = "left" in ctx.input.buttons
         pulled = self.hand.step(ctx.dt, cursor, held, ctx.gestures.speed, upper, stubborn)
+        # @mark snap
         if pulled > 0.15:
             self.reflexes.arousal.add(0.3 * pulled)
             self.mind.anger.add(0.05 * pulled)
@@ -178,13 +180,16 @@ class Vigil(Scene):
             idle=hands.idle,
         )
         for event in mind.step(ctx.dt, senses, ctx.rng):
+            # @mark startle
             if event == "startle":
                 self.face.startle()
                 self.surprise.trigger()
                 self.reflexes.arousal.add(0.8)
+            # @mark stare_lost
             elif event == "stare_lost":  # it had to blink first
                 self.blink_now(ctx, again=True)
                 self.gaze.recoil((0.6, 0.8), 0.5)
+            # @mark stare_won
             elif event == "stare_won":  # you moved first: a slow, pleased blink
                 self.blink_now(ctx, slow=True)
             ctx.emit(event, **({"to": mind.mood} if event == "mood" else {}))
@@ -228,12 +233,14 @@ class Vigil(Scene):
         if not quiet and self.next_blink.step(dt):
             self.blink_now(ctx, again=ctx.rng.random() < DOUBLE_BLINK)
         self.blink.step(dt)
+        # @mark gasp
         if self.surprise_later.step(dt):
             self.surprise.trigger()
             ctx.emit("gasp")
         self.surprise.step(dt)
 
         rate = BEATS_PER_MINUTE + look.heart + BEATS_UPSET * self.reflexes.arousal.value
+        # @mark beat quiet
         self.heart += rate / 60.0 * dt
         if self.heart >= 1.0:
             self.heart -= 1.0
@@ -247,6 +254,7 @@ class Vigil(Scene):
             CHROMA + CHROMA_FLINCH * self.reflexes.flinch.value + CHROMA_DIZZY * self.spinning()
         )
 
+    # @mark blink quiet
     def blink_now(self, ctx, again=False, slow=False):
         """Close and open once, and choose when to do it next."""
         self.blink.decay = BLINK_OPEN * (2.8 if slow else 1.0)

@@ -253,6 +253,10 @@ Derived from `InputState`, deterministic, computed per tick:
 - Export re-simulates at 60 Hz and draws at 30 or 60 fps at any pixel size **with the same aspect ratio**. For Shorts, record in a 9:16 window (`--size shorts`).
 - The grid of the recording is kept on export; a larger output means larger, sharper cells.
 - If the scene file changed since recording, replay warns: results may differ.
+- `F9` starts the scene over from its own saved state, because a file can only hold what `save_state` returns; the window says so. It writes in a thread. Reloading, `F5`, closing or a new window size ends the recording.
+- Entries store changes only; a last line holds the length. A file without it was cut off and is used as far as it goes, with a warning. Another format version or a damaged line is an error with a clear message.
+- The cells are drawn at a whole multiple of the recorded size; ffmpeg makes them smaller if the wanted size lies in between. H.264, yuv420p, crf 18 (`--quality high`: crf 12), sound from `director.record`.
+- Replays and videos show a drawn pointer with a ring after a press, unless the scene draws its own cursor (`cursor = "scene"`).
 - `mic` and `webcam` are recorded only as derived numbers (level, face position). Audio and images are never stored.
 
 ---
@@ -271,6 +275,9 @@ Derived from `InputState`, deterministic, computed per tick:
 
 - `Layout` splits the grid into viewports; each has its own `Grid`, and the cursor is converted to local coordinates.
 - `Hud` and `CodePanel` are drawn as cells. The code panel shows the scene's own source and highlights the block that is running: events are linked to `# @mark name` comments, so when `flinch` fires, the flinch code lights up.
+- A mark covers the whole `def` or `if` under it, or the lines up to the next gap. `# @mark beat quiet` is for things that happen all the time: they only light up while nothing else does. A block stays lit for at least 1.3 s; of the events in between, the newest is shown next.
+- The panel steps with the simulation, so a video shows the same code at the same moment. It has larger characters than the scene (60 in a line) and is drawn after the pixel effects, on the scene's background color.
+- `--layout code` puts the code under the scene in tall pictures and beside it in wide ones. Over the code the scene has no cursor.
 
 ---
 
@@ -337,12 +344,12 @@ glyphforge/
 │   ├── react/       springs.py, timers.py, drives.py, states.py, buffers.py, ripples.py, particles.py
 │   ├── fx/          base.py, cell.py, post.py (settings), safety.py
 │   ├── gpu/         renderer.py, postchain.py, shaders/
-│   ├── runtime/     simulation.py, compose.py, live.py, offline.py, reload.py, overlay.py
+│   ├── runtime/     simulation.py, compose.py, live.py, offline.py, reload.py, overlay.py, pointer.py
 │   ├── sources/     image, video, webcam → Shading (phase 6)
 │   ├── game/        actions, sprites, collision (phase 7)
 │   ├── record/      recording.py, video.py
 │   ├── audio/       synth.py, sounds.py, mixer.py, output.py, director.py
-│   ├── ui/          layout.py, text.py, hud.py, code_panel.py
+│   ├── ui/          layout.py, text.py, hud.py, code_panel.py, panels.py
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
 ├── games/           watcher.py
@@ -356,14 +363,14 @@ glyphforge/
 ## 18. CLI
 
 ```
-glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing] [--forget] [--no-audio] [--volume 0.7]
+glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing] [--forget] [--no-audio] [--volume 0.7] [--layout scene|code] [--handle @you]
 glyphforge wav     scenes/vigil/scene.py --t 10 [--input script.json|script.py] --out out/sound.wav
 glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json|script.py] --out out/still.png
-glyphforge replay  out/session.gfrec
-glyphforge export  out/session.gfrec --scale 2 --fps 60 --out out/session.mp4
+glyphforge replay  out/session.gfrec [--no-audio] [--volume 0.7] [--seconds N]
+glyphforge export  out/session.gfrec [--fps 30|60] [--scale 2 | --size 1080x1920] [--quality normal|high] [--out out/session.mp4]
 ```
 
-`play --size shorts` draws into a 1080×1920 framebuffer (135×120 cells at 8×16) and shows it scaled down in a 9:16 window that fits the screen, so the recording keeps full detail. `export --size` accepts any size with the recording's aspect ratio.
+`play --size shorts` draws into a 1080×1920 framebuffer (135×120 cells at 8×16) and shows it scaled down in a 9:16 window that fits the screen, so the recording keeps full detail. `square` and `landscape` work the same way. `export --size` accepts any size with the recording's aspect ratio.
 
 ---
 

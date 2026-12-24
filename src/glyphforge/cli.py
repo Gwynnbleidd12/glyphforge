@@ -6,7 +6,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from glyphforge.core.config import parse_pair, parse_size
+from glyphforge.core.config import SIZES, parse_pair, parse_size
 from glyphforge.scene.loader import SceneLoadError, load_scene_class
 
 
@@ -61,6 +61,25 @@ def _parser() -> argparse.ArgumentParser:
     play.add_argument("--no-audio", action="store_true", help="play without sound")
     play.add_argument("--volume", type=_volume, default=0.7, help="0..1, default 0.7")
 
+    play.add_argument(
+        "--layout", choices=("scene", "code"), default="scene", help="code: show the source"
+    )
+    play.add_argument("--handle", default="", help="a name to show, e.g. @you")
+
+    replay = commands.add_parser("replay", help="watch a recording in a window")
+    replay.add_argument("recording", type=Path, help="a .gfrec file, made with F9")
+    replay.add_argument("--seconds", type=float, help="close by itself")
+    replay.add_argument("--no-audio", action="store_true", help="play without sound")
+    replay.add_argument("--volume", type=_volume, default=0.7, help="0..1, default 0.7")
+
+    export = commands.add_parser("export", help="turn a recording into a video")
+    export.add_argument("recording", type=Path, help="a .gfrec file, made with F9")
+    export.add_argument("--fps", type=int, choices=(30, 60), default=60)
+    export.add_argument("--scale", type=float, default=1.0, help="2 = twice as many pixels")
+    export.add_argument("--size", type=_size, help="WIDTHxHEIGHT with the shape of the recording")
+    export.add_argument("--quality", choices=("normal", "high"), default="normal")
+    export.add_argument("--out", type=Path, help="default: next to the recording, .mp4")
+
     still = commands.add_parser("still", parents=[common], help="save one picture, no window")
     still.add_argument("--t", type=float, default=1.0, help="simulated seconds")
     still.add_argument("--input", type=Path, help="input script, .json or .py")
@@ -71,6 +90,38 @@ def _parser() -> argparse.ArgumentParser:
     wav.add_argument("--input", type=Path, help="input script, .json or .py")
     wav.add_argument("--out", type=Path, default=Path("out/sound.wav"))
     return parser
+
+
+def _recording(path: Path):
+    from glyphforge.record import Recording
+
+    recording = Recording.load(path)
+    for warning in recording.warnings():
+        print(f"warning: {warning}", file=sys.stderr)
+    return recording
+
+
+def _export(args: argparse.Namespace) -> None:
+    from time import perf_counter
+
+    from glyphforge.runtime.offline import export_video
+
+    recording = _recording(args.recording)
+    out = args.out or args.recording.with_suffix(".mp4")
+    shown = -1
+
+    def progress(tick: int, ticks: int) -> None:
+        nonlocal shown
+        percent = 100 * tick // ticks
+        if percent // 10 > shown // 10 or shown < 0:
+            shown = percent
+            print(f"{percent:3d} %", flush=True)
+
+    start = perf_counter()
+    size = (args.scale, args.size, args.quality)
+    width, height = export_video(recording, out, args.fps, *size, progress)
+    took = perf_counter() - start
+    print(f"saved {out}  {width}x{height}, {recording.seconds:.1f} s of video in {took:.1f} s")
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -90,10 +141,25 @@ def main(argv: list[str] | None = None) -> int:
                 forget=args.forget,
                 audio=not args.no_audio,
                 volume=args.volume,
+                fixed=args.size in SIZES.values(),
+                layout=args.layout,
+                handle=args.handle,
             )
             app.run(args.seconds)
             if args.seconds is not None:
                 print("\n".join(app.profiler.report()))
+        elif args.command == "replay":
+            from glyphforge.runtime.live import LiveApp
+
+            recording = _recording(args.recording)
+            LiveApp(
+                recording.scene_path,
+                audio=not args.no_audio,
+                volume=args.volume,
+                replay=recording,
+            ).run(args.seconds)
+        elif args.command == "export":
+            _export(args)
         elif args.command == "wav":
             from glyphforge.audio.director import record, write_wav
             from glyphforge.core.config import DEFAULT_CELL

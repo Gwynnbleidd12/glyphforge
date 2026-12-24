@@ -22,6 +22,11 @@ class LiveInput:
         self._keys_pressed: set[str] = set()
         self._wheel = 0.0
 
+    @property
+    def holding(self) -> bool:
+        """True while a mouse button is down."""
+        return bool(self._buttons)
+
     def move(self, x: float, y: float) -> None:
         """The cursor is now at (x, y)."""
         self._cursor = (x, y)

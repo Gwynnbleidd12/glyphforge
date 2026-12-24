@@ -25,10 +25,11 @@ class Director:
     def attach(self, simulation: Simulation) -> None:
         """Listen to this simulation from now on."""
         if self.simulation is not None:
-            self.simulation.listener = None
+            self.simulation.ignore(self._hear)
         old = self.simulation.scene.voices if self.simulation is not None else None
         self.simulation = simulation
-        simulation.listener = self._hear
+        simulation.follow(self._hear)
+        self.mixer.reseed(simulation.seed)  # so that a recording varies like the live sound did
         if old != simulation.scene.voices:  # a restart keeps the loops running
             self.mixer.set_loops(simulation.scene.voices)
 
@@ -58,7 +59,7 @@ def record(simulation: Simulation, seconds: float, volume: float = 1.0) -> np.nd
         simulation.tick()
         director.follow()
         mixer.render(out[i * SAMPLES_PER_TICK : (i + 1) * SAMPLES_PER_TICK])
-    simulation.listener = None
+    simulation.ignore(director._hear)
     return out
 
 

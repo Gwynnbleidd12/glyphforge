@@ -17,8 +17,8 @@ HELP = [
     "F1  help          F2  debug overlay",
     "F3  pause         F4  single step",
     "F5  restart       F11 fullscreen",
-    "F10 mute          F12 screenshot",
-    "Esc close",
+    "F9  record        F10 mute",
+    "F12 screenshot    Esc close",
     "Saving the scene file reloads it.",
 ]
 

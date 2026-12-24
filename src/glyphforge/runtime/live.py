@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 import traceback
 from datetime import datetime
@@ -13,20 +14,25 @@ import moderngl_window
 from glyphforge.audio.director import Director
 from glyphforge.audio.mixer import Mixer
 from glyphforge.audio.output import Output
-from glyphforge.core.config import DEFAULT_CELL
+from glyphforge.core.config import DEFAULT_CELL, TICK_RATE
 from glyphforge.core.frame import Frame, Shading
-from glyphforge.core.grid import Viewport
+from glyphforge.core.grid import Viewport, fit
 from glyphforge.core.profiling import Profiler
 from glyphforge.glyphs.atlas import GlyphAtlas
-from glyphforge.gpu.renderer import GlyphRenderer
+from glyphforge.gpu.renderer import GlyphRenderer, Layer
 from glyphforge.input.live import LiveInput
+from glyphforge.input.replay import ReplayInput
+from glyphforge.input.state import InputSource
+from glyphforge.record.recording import Recorder, Recording
 from glyphforge.runtime import overlay
 from glyphforge.runtime.memory import Memory
 from glyphforge.runtime.pacing import Pacer
+from glyphforge.runtime.pointer import pointer
 from glyphforge.runtime.reload import SceneWatcher, build, reload
 from glyphforge.runtime.simulation import Simulation
 from glyphforge.scene.loader import SceneLoadError, load_scene_class
 from glyphforge.scene.scene import Scene
+from glyphforge.ui import Layout, Panels
 
 _BUTTONS = {1: "left", 2: "right", 3: "middle"}
 _SCREEN_SHARE = 0.94  # leave room for the title bar and the taskbar
@@ -46,7 +52,12 @@ def key_names(keys: type) -> dict[int, str]:
 
 
 class LiveApp:
-    """Plays one scene file in a window until it is closed."""
+    """Plays one scene file in a window until it is closed.
+
+    With ``fixed`` the picture always has exactly ``size`` pixels and the window shows it
+    smaller or bigger; otherwise the picture follows the window. With ``replay`` the input
+    comes from a recording, which also decides everything about the picture.
+    """
 
     def __init__(
         self,
@@ -60,7 +71,18 @@ class LiveApp:
         forget: bool = False,
         audio: bool = True,
         volume: float = 0.7,
+        fixed: bool = False,
+        layout: str = "scene",
+        handle: str = "",
+        replay: Recording | None = None,
     ) -> None:
+        self.replay = replay
+        if replay is not None:
+            path, size, cell, seed = replay.scene_path, replay.size, replay.cell, replay.seed
+            layout, handle, fixed = replay.layout, replay.handle, True
+            reduced_flashing = replay.reduced_flashing
+        self.canvas = size if fixed else None
+        self.layout = Layout(layout)
         self.path = Path(path).resolve()
         self.seed = seed
         self.reduced_flashing = reduced_flashing
@@ -81,7 +103,7 @@ class LiveApp:
         self._apply_vsync()
         self._fixed_cell = cell
         self._cell = self._wanted_cell(scene_class)
-        self.viewport = Viewport(*self.window.buffer_size, self._cell)
+        self._divide()
         self.atlas = GlyphAtlas(self._cell, font=scene_class.font)
         self.renderer = GlyphRenderer(self.window.ctx, self.atlas)
 
@@ -90,11 +112,14 @@ class LiveApp:
         self.paused = False
         self.error: str | None = None  # last reload error, or why the scene stopped
         self.crashed = False
+        self.recorder: Recorder | None = None
         self._steps = 0
         self._quit = False
         self._notice = ("F1 help", perf_counter() + _NOTICE_SECONDS)
         self._debug_lines: list[str] = []
         self._debug_due = 0.0
+        self._overlay_view = self.outer
+        self._overlay_atlas: GlyphAtlas | None = None
         self._shot_wanted = False
 
         self.memory = Memory(self.path)
@@ -113,6 +138,8 @@ class LiveApp:
         self.sound = Output(self.mixer) if audio else None
         if self.sound and self.sound.problem:
             print(f"silent: {self.sound.problem}", flush=True)
+        self.panels = Panels(self.path, self.regions, handle)
+        self.panels.attach(self.simulation)
         self._frame = self._compose()
         if scene_class.flashing and not reduced_flashing:
             self._say("This scene flashes. Close it and add --reduced-flashing to soften it.", 6.0)
@@ -121,16 +148,10 @@ class LiveApp:
 
     def _first_build(self, scene_class: type[Scene]) -> tuple[Simulation, object]:
         def start(state: dict | None) -> tuple[Simulation, object]:
-            return build(
-                scene_class,
-                self.viewport.grid(),
-                self.input,
-                self.atlas,
-                self.seed,
-                state,
-                self.reduced_flashing,
-            )
+            return self._build(scene_class, state)
 
+        if self.replay is not None:
+            return start(self.replay.state)
         state = self.memory.load() if scene_class.remembers else None
         if state is None:
             return start(None)
@@ -140,6 +161,24 @@ class LiveApp:
             result = start(None)  # if this fails too, the memory is not to blame
             self.memory.set_aside("the scene could not use its memory")
             return result
+
+    def _build(
+        self, scene_class: type[Scene], state: dict | None, source: InputSource | None = None
+    ) -> tuple[Simulation, object]:
+        if self.replay is not None:
+            source = ReplayInput(self.replay)
+        simulation, composer = build(
+            scene_class,
+            self.viewport.grid(),
+            source or self.input,
+            self.atlas,
+            self.seed,
+            state,
+            self.reduced_flashing,
+        )
+        if self.replay is not None:
+            simulation.limit = self.replay.ticks
+        return simulation, composer
 
     # -- main loop ---------------------------------------------------------------------
 
@@ -160,6 +199,7 @@ class LiveApp:
                 self.profiler.add("frame", elapsed)
                 self._frame_step(elapsed)
         finally:
+            self._stop_recording()
             if self.sound:
                 self.sound.close()
             self._remember(wait=True)
@@ -179,16 +219,7 @@ class LiveApp:
             self._remember()
         self.director.follow(silent=self.paused or self.crashed)
         with self.profiler.stage("gpu"):
-            fbo = self.renderer.draw(
-                self._frame,
-                self.viewport,
-                self.simulation.scene.fx,
-                self._overlay(),
-                self.simulation.tick_count,
-                self.reduced_flashing,
-            )
-            ctx = self.window.ctx
-            ctx.copy_framebuffer(self.window.fbo, fbo)
+            self._draw()
         if self._shot_wanted:
             self._shot_wanted = False
             self._save_screenshot()
@@ -196,6 +227,27 @@ class LiveApp:
             self.window.swap_buffers()  # also delivers window events
             if not self._pacer.wait():
                 self._apply_vsync()
+
+    def _draw(self) -> None:
+        simulation, renderer = self.simulation, self.renderer
+        alpha = 1.0 if self.paused else simulation.alpha
+        renderer.draw(
+            self._frame,
+            self.viewport,
+            simulation.scene.fx,
+            tick=simulation.tick_count,
+            reduced=self.reduced_flashing,
+            layers=self.panels.layers(self._frame, alpha),
+            pointer=pointer(simulation, self.viewport) if self.replay else None,
+        )
+        overlay = self._overlay()
+        size = self.window.buffer_size
+        if overlay is not None and self.canvas is None:
+            renderer.stamp(Layer(overlay, self._overlay_view, self._overlay_atlas), renderer.fbo)
+        renderer.present(self.window.fbo, size)
+        if overlay is not None and self.canvas is not None:  # not part of the fixed picture
+            layer = Layer(overlay, self._overlay_view, self._overlay_atlas)
+            renderer.stamp(layer, self.window.fbo)
 
     def _simulate_and_draw_cells(self, elapsed: float) -> None:
         simulation = self.simulation
@@ -207,6 +259,8 @@ class LiveApp:
                     self._steps = 0
                 else:
                     simulation.advance(elapsed)
+                    if self.replay and simulation.tick_count >= self.replay.ticks:
+                        self.paused = True
             with self.profiler.stage("render"):
                 alpha = 1.0 if self.paused else simulation.alpha
                 shading = simulation.render(alpha)
@@ -228,7 +282,7 @@ class LiveApp:
     def _remember(self, wait: bool = False) -> None:
         """Save what the scene wants to keep. A stopped scene keeps its last good memory."""
         scene = self.simulation.scene
-        if not scene.remembers or self.crashed:
+        if not scene.remembers or self.crashed or self.replay is not None:
             return
         try:
             state = scene.save_state()
@@ -244,10 +298,14 @@ class LiveApp:
     # -- scene lifecycle ---------------------------------------------------------------
 
     def _reload(self) -> None:
+        self._stop_recording()  # one recording, one version of the code
         try:
-            result = reload(
-                self.path, self.simulation, self.atlas, self.seed, self.reduced_flashing
-            )
+            if self.replay is not None:
+                result = self._build(load_scene_class(self.path), self.replay.state)
+            else:
+                result = reload(
+                    self.path, self.simulation, self.atlas, self.seed, self.reduced_flashing
+                )
         except SceneLoadError as error:
             self._show_error(str(error))
             return
@@ -255,20 +313,15 @@ class LiveApp:
         self._say("reloaded")
 
     def _restart(self) -> None:
+        self._stop_recording()
         old = self.simulation
         try:
             state = None
-            if old.scene.remembers:
+            if self.replay is not None:
+                state = self.replay.state
+            elif old.scene.remembers:
                 state = self.memory.load() if self.crashed else old.scene.save_state()
-            result = build(
-                type(old.scene),
-                old.grid,
-                self.input,
-                self.atlas,
-                self.seed,
-                state,
-                self.reduced_flashing,
-            )
+            result = self._build(type(old.scene), state)
         except SceneLoadError as error:
             self._show_error(str(error))
             return
@@ -278,8 +331,73 @@ class LiveApp:
     def _replace(self, result: tuple[Simulation, object]) -> None:
         self.simulation, self.composer = result
         self.director.attach(self.simulation)
+        self.panels.attach(self.simulation)
         self.error, self.crashed = None, False
+        if self.replay is not None:
+            self.paused = False
         self._apply_cursor()
+
+    # -- recording ---------------------------------------------------------------------
+
+    def _start_recording(self) -> None:
+        """Start the scene again from a saved state, so that the file holds everything."""
+        scene = self.simulation.scene
+        if self.crashed:
+            self._say("the scene has stopped; nothing to record")
+            return
+        note = "REC  the scene starts over and keeps what it saved"
+        try:
+            # What comes back from JSON is what a replay will start from.
+            state = json.loads(json.dumps(scene.save_state(), allow_nan=False))
+        except (TypeError, ValueError):
+            state = None
+        except Exception:
+            self._show_error(traceback.format_exc())
+            return
+        if state is None:
+            note = "REC  the scene starts from the beginning"
+        name = self.path.parent.name if (self.path.parent / "__init__.py").is_file() else None
+        recording = Recording.begin(
+            self.path,
+            seed=self.simulation.seed,
+            size=self.canvas or (self.outer.width, self.outer.height),
+            cell=self._cell,
+            grid=self.simulation.grid.shape,
+            state=state,
+            layout=self.layout.name,
+            handle=self.panels.hud.handle,
+            reduced_flashing=self.reduced_flashing,
+        )
+        stamp = f"{datetime.now():%Y%m%d-%H%M%S}"
+        path = self.out_dir / f"{name or self.path.stem}-{stamp}.gfrec"
+        self.input.discard_pending()
+        recorder = Recorder(self.input, recording, path)
+        try:
+            result = self._build(type(scene), state, recorder)
+        except SceneLoadError as error:
+            recorder.close()
+            path.unlink(missing_ok=True)  # only a header
+            self._show_error(str(error))
+            return
+        self._replace(result)
+        self.recorder = recorder
+        self.paused = False
+        self._say(note, 3.5)
+
+    def _stop_recording(self) -> None:
+        recorder, self.recorder = self.recorder, None
+        if recorder is None:
+            return
+        if self.crashed:  # the tick that failed would fail again
+            recorder.ticks = max(0, recorder.ticks - 1)
+        recorder.close()
+        self.simulation.source = self.input
+        if recorder.problem:
+            self._show_error(f"recording failed: {recorder.problem}")
+            return
+        seconds = recorder.ticks / TICK_RATE
+        print(f"recorded {seconds:.1f} s\n  glyphforge export {recorder.path}", flush=True)
+        self._say(f"saved {recorder.path.name}  {seconds:.1f} s", 5.0)
 
     def _show_error(self, message: str) -> None:
         self.error = message
@@ -299,26 +417,37 @@ class LiveApp:
 
     def _wanted_cell(self, scene: Scene | type[Scene]) -> tuple[int, int]:
         """``--cell``, else the scene's, else 8x16 scaled to the monitor's DPI."""
-        fixed = self._fixed_cell or scene.cell
-        if fixed is not None:
-            return fixed
+        chosen = self._fixed_cell or scene.cell
+        if chosen is not None:
+            return chosen
+        return DEFAULT_CELL if self.canvas is not None else self._readable_cell()
+
+    def _readable_cell(self) -> tuple[int, int]:
         scale = max(1.0, float(self.window._window.scale))
         return round(DEFAULT_CELL[0] * scale), round(DEFAULT_CELL[1] * scale)
+
+    def _divide(self) -> None:
+        """Work out where everything goes, from the size of the picture and of the cells."""
+        self.outer = Viewport(*(self.canvas or self.window.buffer_size), self._cell)
+        self.regions = self.layout.split(self.outer)
+        self.viewport = self.regions.scene
 
     def _sync_viewport(self) -> None:
         scene = self.simulation.scene
         cell = self._wanted_cell(scene)
-        viewport = Viewport(*self.window.buffer_size, cell)
+        before = self.outer
         if cell != self._cell or scene.font != self.atlas.font:
             self._cell = cell
             self.atlas = GlyphAtlas(cell, font=scene.font)
             self.renderer.set_atlas(self.atlas)
             self.composer.atlas = self.atlas
-        if viewport == self.viewport:
+        self._divide()
+        if self.outer == before:
             return
+        self._stop_recording()  # a recording has one size
+        self.panels.set_regions(self.regions)
         old_grid = self.simulation.grid
-        self.viewport = viewport
-        grid = viewport.grid()
+        grid = self.viewport.grid()
         if grid.shape != old_grid.shape or grid.aspect != old_grid.aspect:
             try:
                 self.simulation.resize(grid)
@@ -344,8 +473,16 @@ class LiveApp:
     # -- overlays ----------------------------------------------------------------------
 
     def _overlay(self) -> Frame | None:
-        blank = frame = Frame.clear(*self._frame.shape, overlay.PANEL)
-        atlas = self.atlas
+        if self.canvas is None:
+            view, atlas = self.outer, self.atlas
+        else:  # the picture may be shown much smaller; engine text must stay readable
+            view, atlas = Viewport(*self.window.buffer_size, self._readable_cell()), self.atlas
+            if atlas.cell != view.cell:
+                atlas = self._overlay_atlas
+            if atlas is None or atlas.cell != view.cell:
+                atlas = GlyphAtlas(view.cell)
+        self._overlay_view, self._overlay_atlas = view, atlas
+        blank = frame = Frame.clear(view.rows, view.cols, overlay.PANEL)
         now = perf_counter()
         if self.show_debug:
             if now >= self._debug_due:
@@ -363,10 +500,16 @@ class LiveApp:
             )
             lines = [head, "", *overlay.error_lines(self.error, frame.shape[1] - 4)]
             frame = overlay.draw_panel(frame, atlas, lines, -2, 2, overlay.ERROR)
+        elif self.replay and self.simulation.tick_count >= self.replay.ticks:
+            frame = overlay.draw_panel(frame, atlas, ["END OF REPLAY  F5 again"], -2, 2)
         elif self.paused:
             frame = overlay.draw_panel(frame, atlas, ["PAUSED  F3 resume  F4 step"], -2, 2)
         elif now < self._notice[1]:
             frame = overlay.draw_panel(frame, atlas, [self._notice[0]], -2, 2)
+        if self.recorder is not None:
+            seconds = self.recorder.ticks // TICK_RATE
+            line = f"REC {seconds // 60}:{seconds % 60:02d}  F9 stop"
+            frame = overlay.draw_panel(frame, atlas, [line], 1, 2, overlay.ERROR)
         return None if frame is blank else frame
 
     def _describe(self) -> list[str]:
@@ -376,7 +519,7 @@ class LiveApp:
         lines += [
             "",
             f"grid {grid.cols}x{grid.rows}  cell {self._cell[0]}x{self._cell[1]}"
-            f"  window {self.viewport.width}x{self.viewport.height}",
+            f"  picture {self.outer.width}x{self.outer.height}",
             f"tick {simulation.tick_count}  seed {simulation.seed}",
             f"velocity {gestures.velocity[0]:+6.2f} {gestures.velocity[1]:+6.2f}"
             f"  speed {gestures.speed:5.2f}",
@@ -427,14 +570,19 @@ class LiveApp:
                 self.input.key_up(name)
 
         def on_move(x: float, y: float, _dx: float, _dy: float) -> None:
-            self.input.move(*self._to_scene(x, y))
+            if self._over_scene(x, y) or self.input.holding:
+                self.input.move(*self._to_scene(x, y))
+            else:
+                self.input.leave()  # over the code or a black bar
 
         def on_press(x: float, y: float, button: int) -> None:
+            if not self._over_scene(x, y):
+                return
             self.input.press(_BUTTONS[button], *self._to_scene(x, y))
 
         def on_release(x: float, y: float, button: int) -> None:
             self.input.release(_BUTTONS[button], *self._to_scene(x, y))
-            if not (0 <= x < window.width and 0 <= y < window.height):
+            if not self._over_scene(x, y):
                 self.input.leave()
 
         window.key_event_func = on_key
@@ -450,8 +598,20 @@ class LiveApp:
         )
 
     def _to_scene(self, x: float, y: float) -> tuple[float, float]:
-        ratio = self.window.pixel_ratio
-        return self.viewport.to_scene(x * ratio, y * ratio)
+        return self.viewport.to_scene(*self._to_picture(x, y))
+
+    def _over_scene(self, x: float, y: float) -> bool:
+        """The margin around a picture that fills the window counts as scene."""
+        if self.layout.name == "scene" and self.canvas is None:
+            return 0 <= x < self.window.width and 0 <= y < self.window.height
+        return self.viewport.contains(*self._to_picture(x, y))
+
+    def _to_picture(self, x: float, y: float) -> tuple[float, float]:
+        """Window coordinates to pixels of the picture, which may be shown smaller."""
+        ratio, size = self.window.pixel_ratio, (self.outer.width, self.outer.height)
+        area = fit(size, self.window.buffer_size)
+        k = size[0] / area.w, size[1] / area.h
+        return (x * ratio - area.x) * k[0], (y * ratio - area.y) * k[1]
 
     def on_engine_key(self, name: str) -> None:
         """React to an F-key or Esc. Scenes never see these."""
@@ -472,7 +632,12 @@ class LiveApp:
         elif name == "f5":
             self._restart()
         elif name == "f9":
-            self._say("recording arrives in v0.5")
+            if self.replay is not None:
+                self._say("this is a recording already")
+            elif self.recorder is not None:
+                self._stop_recording()
+            else:
+                self._start_recording()
         elif name == "f10":
             self.mixer.muted = not self.mixer.muted
             silent = not (self.sound and self.sound.active)

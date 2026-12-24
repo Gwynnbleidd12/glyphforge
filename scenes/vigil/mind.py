@@ -110,6 +110,7 @@ class Mind:
         def awake():
             return m.state not in ("asleep", "consuming")
 
+        # @mark mood
         m.when("consuming", "wary", lambda: self._alone > GIVE_UP and not self.swallowed)
         m.when("asleep", "wary", lambda: self._startled)
         m.when("asleep", "calm", lambda: self.fatigue.value < 0.10)
@@ -206,6 +207,7 @@ class Mind:
         self.end_stare(broken=True)
         return kind
 
+    # @mark swallow
     def swallow(self):
         """The cursor reached the pupil."""
         if self.mood == "consuming" and not self.swallowed:
