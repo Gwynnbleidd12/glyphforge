@@ -11,7 +11,7 @@ them into pixels.
 ```
 python -m venv .venv
 .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev,audio]"
 glyphforge play scenes/membrane.py
 glyphforge play scenes/playground.py
 glyphforge play scenes/vigil/scene.py
@@ -19,6 +19,7 @@ glyphforge play scenes/vigil/scene.py
 
 The playground has six rooms, one tool each: press `1` to `6`.
 Vigil is an eye with moods. It remembers how you treated it; `--forget` starts over.
+It also has a voice: `F10` mutes, `--volume 0.3` turns it down, `--no-audio` leaves it out.
 
 Move, click, click *hard*, hold. Press `F1` for the keys and `F2` for timings. Edit a constant at
 the top of the scene file and save: the window updates while it runs. `--reduced-flashing` limits flashes and glitches.

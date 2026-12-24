@@ -38,7 +38,7 @@ class Hand:
         self._start = 0.0
         self._last = None
         self._prey_before = None
-        self._hunted_for = 0.0
+        self.hunted_for = 0.0
 
     @property
     def propped(self):
@@ -89,17 +89,17 @@ class Hand:
         if self.prey is None:
             if cursor is None:
                 return False
-            self.prey, self._last, self._hunted_for = cursor, cursor, 0.0
+            self.prey, self._last, self.hunted_for = cursor, cursor, 0.0
         self._prey_before = self.prey
         x, y = self.prey
         if cursor and self._last:
             x += HAND_COUNTS * (cursor[0] - self._last[0])
             y += HAND_COUNTS * (cursor[1] - self._last[1])
         self._last = cursor
-        self._hunted_for += dt
+        self.hunted_for += dt
         dx, dy = mouth[0] - x, mouth[1] - y
         way = math.hypot(dx, dy)
-        step = (PULL[0] + PULL[1] * self._hunted_for) * dt
+        step = (PULL[0] + PULL[1] * self.hunted_for) * dt
         if way <= max(SWALLOW_AT, step):
             self.prey = mouth
             return True
@@ -112,6 +112,7 @@ class Hand:
     def release(self):
         """The hunt is over."""
         self.prey = self._prey_before = None
+        self.hunted_for = 0.0
 
     def prey_at(self, alpha):
         """The hunted cursor between two ticks, or None."""

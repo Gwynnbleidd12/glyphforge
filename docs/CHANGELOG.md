@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.4.0 - Audio (unreleased)
+
+### Added
+- Sound from the same events as the picture: `Scene.sounds`, `Scene.voices`, `voice_levels()`.
+- `glyphforge.audio`: synthesis in NumPy, ready-made sounds, a live mixer with a limiter.
+- `glyphforge wav`: the sound of a scripted run as a file, always the same for the same input.
+- `F10` mutes; `play --no-audio` and `--volume`.
+- Vigil has a drone, a breath, a heart that follows its mood, wet blinks, and is silent after
+  it swallowed the cursor.
+
 ## 0.3.0 - Vigil (2026-12-24)
 
 ### Added

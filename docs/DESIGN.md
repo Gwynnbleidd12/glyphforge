@@ -153,7 +153,7 @@ class Membrane(Scene):
         return Shading(luma=luma)
 ```
 
-Class attributes: `seed`, `palette`, `ramp`, `gamma`, `hysteresis`, `edges` (outline threshold, off by default), `flashing` (warn at start), `cell`, `font`, `cursor`, `remembers`. The engine creates `self.fx` before `setup`. A scene may hold other scenes and forward `update` and `render` to them.
+Class attributes: `seed`, `palette`, `ramp`, `gamma`, `hysteresis`, `edges` (outline threshold, off by default), `flashing` (warn at start), `cell`, `font`, `cursor`, `remembers`, `sounds`, `voices`. The engine creates `self.fx` before `setup`. A scene may hold other scenes and forward `update` and `render` to them.
 
 Optional hooks: `on_resize(grid)`, `on_event(name, data)`, `save_state() -> dict`, `load_state(dict)`, `debug() -> dict` (shown in the overlay).
 
@@ -259,10 +259,11 @@ Derived from `InputState`, deterministic, computed per tick:
 
 ## 13. Audio
 
-- `scene.sounds` maps event names to sounds: `{"poke": sounds.wet_tick(), "beat": sounds.heart()}`; event data (strength, position) changes volume, pitch and pan.
-- Continuous voices (drone, breath) expose parameters driven by state.
-- Procedural synthesis in NumPy, pre-rendered to buffers where possible; mixed in a `sounddevice` callback. Target latency under 50 ms.
-- On export the same events are mixed offline, sample-accurate, and muxed. Without an audio device the engine runs silently.
+- `scene.sounds` maps event names to sounds: `{"poke": sounds.flesh(), "beat": sounds.heart()}`. `strength` in the event data changes volume and pitch, `pos` the side it comes from. Every sound has four variants and a small random detune.
+- `scene.voices` holds continuous sounds (`Loop`); `scene.voice_levels()` returns a `Level(gain, pitch)` for each and only reads state. `Cut` instead of a sound silences everything that plays.
+- `audio/synth.py` renders every sound once, before playing. `Mixer.render` runs in the `sounddevice` callback: no locks (a queue in, single values replaced), reused buffers, at most 24 one-shots. A limiter with a soft last stage keeps every sample below -1 dB.
+- On Windows the WASAPI device is used; the default API adds about 90 ms. Target latency under 50 ms.
+- Offline, `audio/director.py: record` runs the same mixer tick by tick, sample-accurate and repeatable (`glyphforge wav`). Without an audio device or without `sounddevice` the engine runs silently.
 
 ---
 
@@ -340,7 +341,7 @@ glyphforge/
 │   ├── sources/     image, video, webcam → Shading (phase 6)
 │   ├── game/        actions, sprites, collision (phase 7)
 │   ├── record/      recording.py, video.py
-│   ├── audio/       synth.py, sounds.py, mixer.py
+│   ├── audio/       synth.py, sounds.py, mixer.py, output.py, director.py
 │   ├── ui/          layout.py, text.py, hud.py, code_panel.py
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
@@ -355,7 +356,8 @@ glyphforge/
 ## 18. CLI
 
 ```
-glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing] [--forget]
+glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing] [--forget] [--no-audio] [--volume 0.7]
+glyphforge wav     scenes/vigil/scene.py --t 10 [--input script.json|script.py] --out out/sound.wav
 glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json|script.py] --out out/still.png
 glyphforge replay  out/session.gfrec
 glyphforge export  out/session.gfrec --scale 2 --fps 60 --out out/session.mp4

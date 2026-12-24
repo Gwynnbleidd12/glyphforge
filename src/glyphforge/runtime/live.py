@@ -10,6 +10,9 @@ from time import perf_counter, sleep
 
 import moderngl_window
 
+from glyphforge.audio.director import Director
+from glyphforge.audio.mixer import Mixer
+from glyphforge.audio.output import Output
 from glyphforge.core.config import DEFAULT_CELL
 from glyphforge.core.frame import Frame, Shading
 from glyphforge.core.grid import Viewport
@@ -55,6 +58,8 @@ class LiveApp:
         reduced_flashing: bool = False,
         out_dir: Path = Path("out"),
         forget: bool = False,
+        audio: bool = True,
+        volume: float = 0.7,
     ) -> None:
         self.path = Path(path).resolve()
         self.seed = seed
@@ -102,6 +107,12 @@ class LiveApp:
             self.window.close()
             raise
         self._apply_cursor()
+        self.mixer = Mixer(self.simulation.seed, volume)
+        self.director = Director(self.mixer)
+        self.director.attach(self.simulation)
+        self.sound = Output(self.mixer) if audio else None
+        if self.sound and self.sound.problem:
+            print(f"silent: {self.sound.problem}", flush=True)
         self._frame = self._compose()
         if scene_class.flashing and not reduced_flashing:
             self._say("This scene flashes. Close it and add --reduced-flashing to soften it.", 6.0)
@@ -149,6 +160,8 @@ class LiveApp:
                 self.profiler.add("frame", elapsed)
                 self._frame_step(elapsed)
         finally:
+            if self.sound:
+                self.sound.close()
             self._remember(wait=True)
             self.watcher.stop()
             self.renderer.release()
@@ -164,6 +177,7 @@ class LiveApp:
         if perf_counter() >= self._memory_due:
             self._memory_due = perf_counter() + _MEMORY_PERIOD
             self._remember()
+        self.director.follow(silent=self.paused or self.crashed)
         with self.profiler.stage("gpu"):
             fbo = self.renderer.draw(
                 self._frame,
@@ -263,6 +277,7 @@ class LiveApp:
 
     def _replace(self, result: tuple[Simulation, object]) -> None:
         self.simulation, self.composer = result
+        self.director.attach(self.simulation)
         self.error, self.crashed = None, False
         self._apply_cursor()
 
@@ -459,7 +474,9 @@ class LiveApp:
         elif name == "f9":
             self._say("recording arrives in v0.5")
         elif name == "f10":
-            self._say("audio arrives in v0.4")
+            self.mixer.muted = not self.mixer.muted
+            silent = not (self.sound and self.sound.active)
+            self._say("no sound" if silent else "muted" if self.mixer.muted else "sound on")
         elif name == "f11":
             self.window.fullscreen = not self.window.fullscreen
             self._apply_vsync()

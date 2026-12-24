@@ -24,6 +24,16 @@ def _cell(text: str) -> tuple[int, int]:
         raise argparse.ArgumentTypeError(str(error)) from None
 
 
+def _volume(text: str) -> float:
+    try:
+        value = float(text)
+    except ValueError:
+        value = -1.0
+    if not 0.0 <= value <= 1.0:
+        raise argparse.ArgumentTypeError("volume must be between 0 and 1")
+    return value
+
+
 def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="glyphforge", description="Interactive glyph scenes.")
     commands = parser.add_subparsers(dest="command", required=True)
@@ -48,10 +58,18 @@ def _parser() -> argparse.ArgumentParser:
         "--forget", action="store_true", help="delete what the scene remembers, then start"
     )
 
+    play.add_argument("--no-audio", action="store_true", help="play without sound")
+    play.add_argument("--volume", type=_volume, default=0.7, help="0..1, default 0.7")
+
     still = commands.add_parser("still", parents=[common], help="save one picture, no window")
     still.add_argument("--t", type=float, default=1.0, help="simulated seconds")
     still.add_argument("--input", type=Path, help="input script, .json or .py")
     still.add_argument("--out", type=Path, default=Path("out/still.png"))
+
+    wav = commands.add_parser("wav", parents=[common], help="save the sound of a run, no window")
+    wav.add_argument("--t", type=float, default=10.0, help="simulated seconds")
+    wav.add_argument("--input", type=Path, help="input script, .json or .py")
+    wav.add_argument("--out", type=Path, default=Path("out/sound.wav"))
     return parser
 
 
@@ -70,10 +88,25 @@ def main(argv: list[str] | None = None) -> int:
                 vsync=not args.no_vsync,
                 reduced_flashing=args.reduced_flashing,
                 forget=args.forget,
+                audio=not args.no_audio,
+                volume=args.volume,
             )
             app.run(args.seconds)
             if args.seconds is not None:
                 print("\n".join(app.profiler.report()))
+        elif args.command == "wav":
+            from glyphforge.audio.director import record, write_wav
+            from glyphforge.core.config import DEFAULT_CELL
+            from glyphforge.core.grid import Viewport
+            from glyphforge.input.script import ScriptInput
+            from glyphforge.input.state import NullInput
+            from glyphforge.runtime.simulation import Simulation
+
+            source = ScriptInput.load(args.input) if args.input else NullInput()
+            scene = load_scene_class(args.scene)()
+            grid = Viewport(*args.size, args.cell or scene.cell or DEFAULT_CELL).grid()
+            write_wav(args.out, record(Simulation(scene, grid, source, args.seed), args.t))
+            print(f"saved {args.out}")
         else:
             from glyphforge.input.script import ScriptInput
             from glyphforge.runtime.offline import render_still

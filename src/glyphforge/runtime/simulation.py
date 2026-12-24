@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any, NamedTuple
 
 import numpy as np
@@ -56,6 +57,7 @@ class Simulation:
         self.gestures = Gestures()
         self.tick_count = 0
         self.events: list[Event] = []  # most recent last
+        self.listener: Callable[[str, dict[str, Any]], None] | None = None  # hears every event
         self._rng = np.random.default_rng(self.seed)
         self._accumulator = 0.0
         scene.fx = Fx()
@@ -129,4 +131,6 @@ class Simulation:
     def _emit(self, name: str, **data: Any) -> None:
         self.events.append(Event(self.tick_count, name, data))
         del self.events[:-_EVENT_HISTORY]
+        if self.listener is not None:
+            self.listener(name, data)
         self.scene.on_event(name, data)

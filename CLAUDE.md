@@ -23,7 +23,7 @@ The full design is in `docs/DESIGN.md`. Read it before any non-trivial change an
 ```
 python -m venv .venv
 .venv\Scripts\activate
-pip install -e ".[dev]"
+pip install -e ".[dev,audio]"
 pytest -q
 ruff check .
 glyphforge play scenes/membrane.py

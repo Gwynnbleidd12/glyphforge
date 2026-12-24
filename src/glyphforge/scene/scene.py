@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 from glyphforge.color.palette import Palette
 from glyphforge.color.presets import MONO
@@ -12,6 +13,9 @@ from glyphforge.core.frame import Shading
 from glyphforge.core.grid import Grid
 from glyphforge.fx import Fx
 from glyphforge.glyphs.ramp import RAMPS, Ramp
+
+if TYPE_CHECKING:
+    from glyphforge.audio import Cut, Level, Loop, Sound
 
 
 class Scene:
@@ -30,6 +34,9 @@ class Scene:
 
     remembers: bool = False  # keep save_state() between sessions; it must be plain JSON
 
+    sounds: Mapping[str, Sound | Cut] = {}  # event name -> sound; see glyphforge.audio.sounds
+    voices: Mapping[str, Loop] = {}  # continuous sounds, driven by voice_levels
+
     fx: Fx  # created by the engine before setup; set amounts in update
 
     def setup(self, ctx: UpdateContext) -> None:
@@ -47,6 +54,10 @@ class Scene:
 
     def on_event(self, name: str, data: dict[str, Any]) -> None:
         """An event was emitted by this scene."""
+
+    def voice_levels(self) -> Mapping[str, Level]:
+        """How loud and how high every continuous voice is now. Only reads the state."""
+        return {}
 
     def save_state(self) -> dict[str, Any] | None:
         """State to carry over a hot reload; None = start fresh.

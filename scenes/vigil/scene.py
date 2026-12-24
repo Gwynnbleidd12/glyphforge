@@ -3,6 +3,8 @@
 import math
 
 from glyphforge import RAMPS, Font, Scene
+from glyphforge.audio import Cut, Level
+from glyphforge.audio import sounds as snd
 from glyphforge.react import After, Drive, Envelope, Spring
 
 from .body import GAZE, PALETTE, Body, Pose
@@ -38,6 +40,11 @@ CHROMA = 0.1  # cell widths
 CHROMA_FLINCH = 0.7  # added by the hardest poke
 CHROMA_DIZZY = 0.35
 
+DRONE = 0.55  # loudness at rest, 0..1
+BREATH = (0.30, 0.75)  # loudness of the breath, calm and upset
+HEART = (0.25, 0.75)  # strength of a beat, calm and upset
+HUNT_RISES = 0.10  # pitch per second while it hunts the cursor
+
 
 def unit(value):
     """Keep a number in 0..1."""
@@ -54,6 +61,18 @@ class Vigil(Scene):
     font = Font(bold=True, wide=True)
     remembers = True  # trust, pokes and scars stay between sessions; --forget deletes them
     iris = "crimson"  # or "amber"; see IRISES in body.py
+
+    sounds = {
+        "flinch": snd.flesh(),
+        "growl": snd.growl(),
+        "gasp": snd.gasp(),
+        "startle": snd.gasp(0.4),
+        "snap": snd.flap(),
+        "blink": snd.wet_tick(),
+        "beat": snd.heart(),
+        "swallow": Cut(0.04),
+    }
+    voices = {"drone": snd.drone(), "breath": snd.breath(), "fury": snd.fury()}
 
     def setup(self, ctx):
         self.body = Body(ctx.grid, self.seed, self.iris)
@@ -126,6 +145,8 @@ class Vigil(Scene):
         self.reflexes.poke(strength * LOOKS[self.mind.mood].flinch * self.mind.numb)
         if feeling == "surprise" and strength > 0.15:
             self.surprise_later.start()
+        if feeling == "anger":
+            ctx.emit("growl", strength=strength, pos=poke.pos)
         ctx.emit("flinch", strength=strength, pos=poke.pos, on_ball=on_ball, feeling=feeling)
 
     def touch(self, ctx, cursor):
@@ -196,6 +217,8 @@ class Vigil(Scene):
         self.cursor = "scene" if hunting else "system"
         self.dark.target = 1.0 if self.mind.swallowed else 0.0
         self.dark.step(ctx.dt)
+        if self.mind.swallowed and self.dark.value > 0.98:
+            self.face.blood.snap(0.0)  # it opens again calm, to the eye and to the ear
         self.fx.fade.amount = unit(self.dark.value)
 
     def live(self, ctx, look):
@@ -207,6 +230,7 @@ class Vigil(Scene):
         self.blink.step(dt)
         if self.surprise_later.step(dt):
             self.surprise.trigger()
+            ctx.emit("gasp")
         self.surprise.step(dt)
 
         rate = BEATS_PER_MINUTE + look.heart + BEATS_UPSET * self.reflexes.arousal.value
@@ -214,7 +238,8 @@ class Vigil(Scene):
         if self.heart >= 1.0:
             self.heart -= 1.0
             self.beat.trigger()
-            ctx.emit("beat")
+            if not mind.swallowed:  # nothing is heard in the dark
+                ctx.emit("beat", strength=HEART[0] + (HEART[1] - HEART[0]) * self.upset())
         self.beat.step(dt)
         self.breath += look.breath / 60.0 * dt
         self.tears.step(dt, feed=1.0 if mind.strain.value > TEARS_AT else 0.0)
@@ -226,9 +251,29 @@ class Vigil(Scene):
         """Close and open once, and choose when to do it next."""
         self.blink.decay = BLINK_OPEN * (2.8 if slow else 1.0)
         self.blink.trigger()
-        ctx.emit("blink")
+        ctx.emit("blink", strength=0.5)
         pause = ctx.rng.uniform(*BLINK_EVERY) / max(LOOKS[self.mind.mood].blinks, 0.1)
         self.next_blink.start(0.32 if again else pause)
+
+    # -- the sound ---------------------------------------------------------------------
+
+    def upset(self):
+        """0..1, how fast and hard the heart beats."""
+        return unit(LOOKS[self.mind.mood].heart / 66.0 + self.reflexes.arousal.value)
+
+    def voice_levels(self):
+        if self.mind.swallowed:
+            return {}
+        phase = 2.0 * math.pi * self.breath
+        inhaling = math.cos(phase) > 0.0  # the picture swells with sin(phase)
+        air = BREATH[0] + (BREATH[1] - BREATH[0]) * self.upset()
+        spin = 0.08 * self.spinning() * math.sin(phase * 3.0)
+        rage = unit((self.face.blood.value - 0.4) / 0.4)
+        return {
+            "drone": Level(DRONE * (1.0 - 0.4 * self.mind.fatigue.value), 1.0 + spin),
+            "breath": Level(air * math.cos(phase) ** 2, 1.12 if inhaling else 0.88),
+            "fury": Level(rage, 1.0 + HUNT_RISES * self.hand.hunted_for),
+        }
 
     # -- the picture -------------------------------------------------------------------
 
