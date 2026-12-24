@@ -1,21 +1,25 @@
 # Changelog
 
-## Unreleased
+## 0.9.0 - LIDLESS levels IV to VIII (2026-12-24)
 
-- LIDLESS: level VIII, the last one. The lantern breaks and only the Eye gives light, which also
-  shows you to it. Being caught costs you the way back to the last seal, after the third the Eye
-  hunts to the gate, and the game has an ending. Maps can say `lantern: no`, `saves: yes` and
-  `chase: yes`.
-- LIDLESS: level VII, both of them. Light calls the Eye and darkness lets the Still One come.
-- LIDLESS: level VI, the Still One. The Eye sleeps until the seal is taken (`eye: later` in a
-  map). Doors keep the Still One out.
-- LIDLESS: level V, the stones. Walking over a stone (`O` in a map) picks it up, up to three; the
-  right mouse button throws one. The Eye goes to where it lands; it can put out a distant lamp.
-- LIDLESS: level IV, the lamps. Lamps on the walls (`L` in a map) show the player to the Eye even
-  with the lantern off; `E` puts one out for good, with a faint sound.
-- LIDLESS: the Still One, an enemy that is drawn as a wall and moves only while no light is on
-  it. `games/lidless/still_room.py` is a room with nothing else in it.
-- LIDLESS: a map file can start with `eye: no` and `seal: no`; `W` marks the Still One.
+### Added
+- Level IV, the lamps. Lamps on the walls (`L` in a map) show the player to the Eye even with the
+  lantern off; `E` puts one out for good, with a faint sound.
+- Level V, the stones. Walking over a stone (`O`) picks it up, up to three; the right mouse
+  button throws one. The Eye goes to where it lands; it can put out a distant lamp.
+- Level VI, the Still One (`W`): an enemy that is drawn as a wall and moves only while no light
+  is on it. Doors keep it out. The Eye sleeps until the seal is taken.
+- Level VII, both of them. Light calls the Eye and darkness lets the Still One come.
+- Level VIII, the last one. The lantern breaks and only the Eye gives light, which also shows you
+  to it. Being caught leads back to the last seal; after the third the Eye hunts to the gate.
+- An ending: darkness, silence, one blink, and the title.
+- Maps can start with lines like `eye: no` or `eye: later`, `seal: no`, `lantern: no`,
+  `saves: yes` and `chase: yes`.
+- `games/lidless/try_level.py` opens one level directly, `still_room.py` a room with nothing but
+  the Still One. Neither touches the saved game.
+
+### Changed
+- The time of all levels is no longer shown at the end: the last level ends in full darkness.
 
 ## 0.8.0 - LIDLESS content (2026-12-24)
 

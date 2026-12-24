@@ -410,6 +410,7 @@ glyphforge export  out/session.gfrec [--fps 30|60] [--scale 2 | --size 1080x1920
 | v0.6 | LIDLESS prototype | walk through one dark map and find out whether turning the lantern off is tense |
 | v0.7 | LIDLESS slice | play one finished level with its own sounds |
 | v0.8 | LIDLESS content | play three levels with a title and a pause screen |
+| v0.9 | LIDLESS levels | play all eight levels, up to the ending |
 | v1.0 | Release | share engine and game: README, CI, Windows build, itch.io page |
 | v1.1 | Senses | use images, microphone and webcam as input |
 
