@@ -27,6 +27,17 @@ LAMP_REACH = 1.2  # E puts it out from here; it ducks when you are this close
 LAMP_OUT = 0.35  # seconds until it is dark
 LAMP_NOISE = 5.0  # tiles to walk; the Eye hears it go out from here
 
+# --- stones --------------------------------------------------------------------------------
+STONES = 3  # you can carry this many
+STONE_REACH = 0.55  # you pick one up by walking over it
+THROW = 9.0  # tiles per second; it comes down after about ten tiles
+THROW_UP = 2.0
+STONE_FALLS = 4.6
+BOUNCE = 0.35  # speed left after a wall or the floor
+STONE_NOISE = 14.0  # tiles to walk; the Eye hears it come down from here
+STONE_HEARD = 18.0  # you do
+STONE_HITS = 0.45  # it puts out a lamp when it passes this close
+
 # --- doors -------------------------------------------------------------------------------
 DOOR_REACH = 1.25  # opens for you and for the Eye from here
 DOOR_TIME = 0.45  # to rise or to sink
@@ -87,4 +98,4 @@ REACH = 0.7  # takes the seal and opens the gate from here
 CAUGHT_TIME = 1.8  # until the level starts again; at most 2
 ESCAPED_TIME = 3.5  # the time is shown before the next level starts
 INTRO = 1.6  # a level begins black, with its number
-TOLD = 2.2  # how long the count of seals is shown
+TOLD = 2.2  # how long the count of seals or stones is shown

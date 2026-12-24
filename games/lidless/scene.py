@@ -37,10 +37,11 @@ from .look import (
 from .menu import NUMERALS, Menu, Settings
 from .player import Player
 from .still import Still
+from .stones import Stone
 
 # Read while loading; saving a map reloads the game. I is about light, II about noise,
-# III about both, IV about lamps.
-LEVELS = [Level.load(f"level{n}.txt") for n in (1, 2, 3, 4)]
+# III about both, IV about lamps, V about stones.
+LEVELS = [Level.load(f"level{n}.txt") for n in (1, 2, 3, 4, 5)]
 
 BLOOM, BLOOM_THRESHOLD, BLOOM_RADIUS = 0.15, 0.18, 1.1
 CHROMA, CHROMA_HUNT = 0.05, 0.45
@@ -75,6 +76,7 @@ class Lidless(Scene):
         "door": own.door(),
         "seal": own.seal(),
         "douse": own.douse(),
+        "clack": own.clack(),
         "menu": snd.wet_tick(0.12),
         "scrape": own.scrape(),
         "rattle": own.rattle(),
@@ -134,7 +136,10 @@ class Lidless(Scene):
         self.taken = [False] * len(self.level.seals)
         self.burning = [True] * len(self.level.lamps)
         self.flames = [1.0] * len(self.level.lamps)  # how bright, 0 a while after it went out
+        self.stones = [Stone(*p) for p in self.level.stones]  # all that are not carried
+        self.pocket = 0  # how many are carried
         self.told = 99.0  # seconds since the last seal was taken
+        self.counted = 99.0  # and since a stone was picked up or thrown
         # How bright each part of the gate shines. Without seals it is open from the start.
         self.locks = [0.0] * len(self.level.seals) or [1.0]
         self.taker = "eye"  # or "still": who caught the player
@@ -162,6 +167,9 @@ class Lidless(Scene):
             "taken": self.taken,
             "burning": self.burning,
             "flames": self.flames,
+            "stones": [asdict(stone) for stone in self.stones],
+            "pocket": self.pocket,
+            "counted": self.counted,
             "told": self.told,
             "locks": self.locks,
             "raised": self.doors.raised,
@@ -203,7 +211,10 @@ class Lidless(Scene):
         lamps = len(self.level.lamps)
         if any(len(state.get(k, ())) != lamps for k in ("burning", "flames")):
             return
-        self.player, self.eye, self.still = player, eye, still
+        stones = [Stone(**stone) for stone in state.pop("stones", ())]
+        if len(stones) + state.get("pocket", 0) != len(self.level.stones):
+            return
+        self.player, self.eye, self.still, self.stones = player, eye, still, stones
         self.doors.block = (still.x, still.y) if still else None
         self.doors.raised, self.doors.wait = state.pop("raised"), state.pop("wait")
         self.doors.last = list(self.doors.raised)
@@ -288,13 +299,16 @@ class Lidless(Scene):
         spots = [(player.x, player.y), *([(eye.x, eye.y)] if eye else [])]
         for place, opens in self.doors.step(ctx.dt, spots):
             self.hear(ctx, "door", place, 1.0 if opens else 0.7, T.DOOR_HEARD)
-        loud = T.NOISE_REACH if noise else 0.0
+        loud, noise_at = T.NOISE_REACH if noise else 0.0, None
         if self.tend_lamps(ctx):
             loud = max(loud, T.LAMP_NOISE)
+        fell = self.tend_stones(ctx)
+        if fell:
+            loud, noise_at = T.STONE_NOISE, fell
         if eye:
             before = eye.state
             lamplit = self.lamplit((player.x, player.y))
-            eye.step(ctx.dt, self.level, self.doors, player, loud, ctx.rng, lamplit)
+            eye.step(ctx.dt, self.level, self.doors, player, loud, ctx.rng, lamplit, noise_at)
             if eye.state != before:
                 ctx.emit("eye", to=eye.state)
         taken = self.still is not None and self.step_still(ctx)
@@ -323,6 +337,38 @@ class Lidless(Scene):
             self.taker = "eye"
             self.enter(ctx, "caught")
         self.beat(ctx)
+
+    def tend_stones(self, ctx):
+        """Pick up, throw and fly. Returns the place where a stone came down in this tick."""
+        player, fell = self.player, None
+        here = (player.x, player.y)
+        self.counted += ctx.dt
+        for stone in list(self.stones):
+            near = not stone.flies and math.dist(here, (stone.x, stone.y)) < T.STONE_REACH
+            if near and self.pocket < T.STONES:
+                self.stones.remove(stone)
+                self.pocket, self.counted = self.pocket + 1, 0.0
+                ctx.emit("menu", strength=0.5)
+        if self.pocket and any(button == "right" for button, _, _ in ctx.input.pressed):
+            self.pocket, self.counted = self.pocket - 1, 0.0
+            stone = Stone(*here)
+            stone.throw(*here, player.angle)
+            self.stones.append(stone)
+            ctx.emit("throw")
+        for stone in self.stones:
+            what = stone.step(ctx.dt, self.doors.bodies)
+            place = (stone.x, stone.y)
+            if what:
+                strength = 1.0 if what == "land" else 0.5
+                self.hear(ctx, "clack", place, strength, T.STONE_HEARD)
+            if what == "land":
+                fell = place
+            if stone.flies and not stone.landed:
+                for i, lamp in enumerate(self.level.lamps):
+                    if self.burning[i] and math.dist(lamp, place) < T.STONE_HITS:
+                        self.burning[i] = False
+                        self.hear(ctx, "douse", lamp, 1.0, T.STONE_HEARD)
+        return fell
 
     def tend_lamps(self, ctx):
         """Put out the lamp in reach when E is pressed. True if one went out in this tick."""
@@ -511,6 +557,10 @@ class Lidless(Scene):
         things = [(p, "seal", None) for p in seals]
         for i, (place, burns) in enumerate(zip(self.level.lamps, self.flames, strict=True)):
             things.append((place, "lamp", (burns, float(i == ducks))))
+        for s in self.stones:
+            light = lantern / (1.0 + T.FALLOFF * math.dist((x, y), (s.x, s.y)) ** 2)
+            light = max(light, 0.6 * self.lamplit((s.x, s.y)))
+            things.append(((s.x, s.y), "stone", (s.z, light)))
         if eye and (walled or not grabbed):
             things.append(((eye_x, eye_y), "eye", pose))
         if grabbed == 1.0 and not walled:  # nothing of the world is left to see
@@ -533,6 +583,8 @@ class Lidless(Scene):
         for place, kind, more in sorted(things, key=lambda i: -math.dist((x, y), i[0])):
             if kind == "seal":
                 self.painter.seal(view, luma, color, place, t)
+            elif kind == "stone":
+                self.painter.stone_at(view, luma, color, place, *more)
             elif kind == "lamp":
                 self.painter.lamp(view, luma, color, place, *more, t)
             elif kind == "eye":
@@ -569,6 +621,9 @@ class Lidless(Scene):
         if self.phase == "play" and self.told < T.TOLD:
             text = "  ".join("(o)" if taken else "(-)" for taken in sorted(self.taken)[::-1])
             words = [(int(0.85 * grid.rows), text, PALE)]
+        elif self.phase == "play" and self.counted < T.TOLD:
+            text = " ".join("o" if i < self.pocket else "." for i in range(T.STONES))
+            words = [(int(0.85 * grid.rows), text, BONE)]
         if self.intro > 0.0 and self.levels is None:
             words = [(grid.rows // 2, NUMERALS[self.number], PALE)]
         bright = smoothstep(0.5 * T.INTRO, 0.0, self.intro) * (1.0 - self.blackout())
@@ -583,6 +638,7 @@ class Lidless(Scene):
             "lantern": player.lit,
             "in lamplight": self.lamplit(here),
             "position": here,
+            "stones": self.pocket,
             "seals": self.taken.count(True),
             "caught": self.catches,
         }

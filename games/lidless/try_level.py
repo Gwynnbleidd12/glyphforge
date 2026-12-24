@@ -5,7 +5,7 @@ glyphforge play games/lidless/try_level.py
 
 from .scene import Lidless
 
-NUMBER = 4  # the level to try
+NUMBER = 5  # the level to try
 
 
 class TryLevel(Lidless):

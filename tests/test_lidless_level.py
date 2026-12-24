@@ -165,7 +165,7 @@ def test_the_stare_is_heard_only_while_it_watches():
 
 
 @pytest.mark.parametrize(
-    "name", ["step", "door", "seal", "hum", "stare", "douse", "scrape", "rattle"]
+    "name", ["step", "door", "seal", "hum", "stare", "douse", "clack", "scrape", "rattle"]
 )
 def test_the_sounds_are_clean(name):
     sim, _ = start(small=False)

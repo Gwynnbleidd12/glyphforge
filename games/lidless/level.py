@@ -28,12 +28,12 @@ class Level:
 
     ``map`` has every door open; see doors.py for the rest. Lines like ``eye: no`` above the
     map change what the level needs. ``W`` is where the Still One stands at first, ``L`` is a
-    floor tile with a lamp on the wall next to it.
+    floor tile with a lamp on the wall next to it, ``O`` a stone.
     """
 
     def __init__(self, text):
         flags, text = read_header(text)
-        self.map = world = Map.parse(text, solid="#X", marks="PESDWL" + DIGITS)
+        self.map = world = Map.parse(text, solid="#X", marks="PESDWLO" + DIGITS)
         needed = [("P", "player"), ("E", "Eye"), ("X", "exit")]
         if not flags["eye"]:
             needed.remove(("E", "Eye"))
@@ -50,6 +50,7 @@ class Level:
         self.still = stills[0] if stills else None
         self.seals = world.marks.get("S", [])
         self.doors = world.marks.get("D", [])
+        self.stones = world.marks.get("O", [])
         self.lamps = [self._hang(p) for p in world.marks.get("L", [])]
         if flags["seal"] != bool(self.seals):
             if self.seals:
@@ -66,6 +67,7 @@ class Level:
         self.steps = steps_to(world, self.player)
         self.doorstep = self._doorstep()
         places = [("seal", place) for place in self.seals]
+        places += [("stone", place) for place in self.stones]
         places += [("lamp", place) for place in self.lamps]
         places += [("exit", self.doorstep)]
         places += [("Eye", self.eye)] if self.eye else []

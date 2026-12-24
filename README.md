@@ -21,7 +21,8 @@ glyphforge play games/lidless/scene.py
 The playground has six rooms, one tool each: press `1` to `6`.
 Vigil is an eye with moods. It remembers how you treated it; `--forget` starts over.
 In LIDLESS your light shows you the way, and shows you to the Eye. `WASD` and the mouse
-move you, `Shift` runs, `F` is the lantern, `E` puts out a lamp, `Esc` opens the menu. It remembers how far you got.
+move you, `Shift` runs, `F` is the lantern, `E` puts out a lamp, the right
+mouse button throws a stone, `Esc` opens the menu. It remembers how far you got.
 Vigil also has a voice: `F10` mutes, `--volume 0.3` turns it down, `--no-audio` leaves it out.
 
 Make a video of what you did (needs `ffmpeg` on PATH):

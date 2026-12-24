@@ -72,6 +72,25 @@ def douse():
 
 
 @cache
+def clack():
+    """A stone comes down on stone: one hard knock, and it skips away."""
+
+    def make(rng):
+        parts, at, loud = [], 0.0, 1.0
+        for _ in range(5):
+            pitch = rng.uniform(820, 1150)
+            tick = s.sine(pitch, 0.09) * s.adsr(0.09, 0.001, 0.012)
+            crack = s.band(s.noise(0.09, rng), 900, 5200) * s.adsr(0.09, 0.001, 0.008)
+            thud = s.sine(s.sweep(210, 95, 0.09, 6.0)) * s.adsr(0.09, 0.002, 0.025)
+            parts.append((at, loud * (0.5 * tick + s.level(crack) + 0.7 * thud)))
+            at += rng.uniform(0.11, 0.17) * (0.5 + 0.5 * loud)
+            loud *= rng.uniform(0.38, 0.52)
+        return s.delay(s.add(*parts), 0.11, 0.30, 0.2)
+
+    return Sound(variants(make, range(1, 5)), 0.55, bend=0.0, detune=1.0)
+
+
+@cache
 def scrape():
     """The Still One changes its place: dry stone over grit, short, and then nothing."""
 

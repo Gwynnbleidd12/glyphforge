@@ -36,6 +36,7 @@ DIMMEST = 0.30
 STEPS = len(RAMPS["symbols"].chars)
 SEAL_SIZE = 0.62
 FLAME = np.array((1.00, 0.84, 0.36), np.float32)  # lamps: yellower than your lantern
+STONE_SIZE = 0.17
 LAMP_SIZE, LAMP_HEIGHT = 0.46, 0.66
 SEAL_GLOW, SEAL_RADIUS = 0.45, 2.4
 EYE_UNIT = 2.0 * HALF  # a sprite from corner to corner
@@ -240,6 +241,19 @@ class Painter:
         behind = luma[window] * (1.0 - 0.9 * (r < 0.9 + soft) * sprite.visible)
         luma[window] = np.maximum(behind, shape)
         color[window] = F.mix(color[window], PALE, np.minimum(shape * 2.0, 1.0)[..., None])
+
+    def stone_at(self, view, luma, color, place, height, light):
+        """A stone on the floor or in the air, with this much ``light`` on it, 0..1."""
+        sprite = billboard(view, *place, STONE_SIZE, 0.45 * STONE_SIZE + height)
+        if sprite is None:
+            return
+        u, v, window = sprite.u, sprite.v, sprite.window
+        body = (u * u + (1.25 * v) ** 2 < 1.0) & (sprite.visible > 0.0)
+        # Red light of the Eye is not in ``light``, but it shows on the floor around it.
+        light = min(1.0, max(light, 5.0 * float(luma[window].mean())))
+        shade = np.clip(0.75 - 0.35 * v - 0.25 * u, 0.0, 1.0) * light
+        luma[window] = np.where(body, shade, luma[window])
+        color[window] = np.where(body[..., None], BONE, color[window])
 
     def lamp(self, view, luma, color, place, burns, ducks, t):
         """An iron cage with a flame. ``burns`` 1 .. 0 out; ``ducks`` 0..1, the flame shrinks

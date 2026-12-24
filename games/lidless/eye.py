@@ -66,17 +66,19 @@ class Eye:
 
     # -- one tick ----------------------------------------------------------------------
 
-    def step(self, dt, level, doors, player, noise, rng, lamplit=False):
+    def step(self, dt, level, doors, player, noise, rng, lamplit=False, noise_at=None):
         """Sense, decide, move. ``noise`` is how many tiles away one hears the player now;
-        ``lamplit`` says that the light of a lamp falls on the player."""
+        ``lamplit`` says that the light of a lamp falls on the player. A noise somewhere else
+        has its place in ``noise_at``."""
         world, self.doors = level.map, doors
         place = (player.x, player.y)
+        noise_at = noise_at or place
         self.clock += dt
         self.time += dt
         self.seeing = self.sees(doors.sight, player, lamplit)
-        heard = noise > 0.0 and self.hears(world, place, noise)
+        heard = noise > 0.0 and self.hears(world, noise_at, noise)
         if self.seeing or heard:
-            self.known = list(place)
+            self.known = list(place if self.seeing else noise_at)
         self.unseen = 0.0 if self.seeing else self.unseen + dt
         change = 1.0 / max(T.WARNING, T.FAIR) if self.seeing else -1.0 / T.FORGETS
         if self.state != "hunt":
