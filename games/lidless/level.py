@@ -8,8 +8,14 @@ from glyphforge.world import Map, MapError, steps_to
 
 DIGITS = "0123456789"
 HANGS = 0.36  # tiles from the middle of its tile to a lamp
-FLAGS = {"eye": "yes", "seal": "yes"}  # what a level has unless its header says no
-VALUES = {"eye": ("yes", "no", "later"), "seal": ("yes", "no")}  # later: after a seal
+FLAGS = {  # what a level has unless its header says something else
+    "eye": "yes",  # "later": it wakes up when the first seal is taken
+    "seal": "yes",
+    "lantern": "yes",  # "no": it breaks right after the start, only the Eye gives light
+    "saves": "no",  # "yes": whoever is caught starts again at the last seal
+    "chase": "no",  # "yes": after the last seal the Eye hunts to the gate; the game ends there
+}
+VALUES = {name: ("yes", "no") for name in FLAGS} | {"eye": ("yes", "no", "later")}
 
 
 def read_header(text):
@@ -31,9 +37,8 @@ class Level:
     """A map with one player, one Eye, one exit, at least one seal and two waypoints.
 
     ``map`` has every door open; see doors.py for the rest. Lines like ``eye: no`` above the
-    map change what the level needs; with ``eye: later`` it wakes up at the first seal. ``W``
-    is where the Still One stands at first, ``L`` a floor tile with a lamp on the wall next to
-    it, ``O`` a stone.
+    map change what the level needs, see FLAGS. ``W`` is where the Still One stands at first,
+    ``L`` a floor tile with a lamp on the wall next to it, ``O`` a stone.
     """
 
     def __init__(self, text):
@@ -49,6 +54,8 @@ class Level:
                 raise MapError(f"the level needs exactly one {char} ({name})")
         self.player, self.exit = world.marks["P"][0], world.marks["X"][0]
         self.eye = world.marks["E"][0] if flags["eye"] else None
+        self.lantern, self.saves = flags["lantern"], flags["saves"]
+        self.chase = flags["chase"]
         self.late = flags["late"]  # the Eye wakes up when the first seal is taken
         stills = world.marks.get("W", [])
         if len(stills) > 1:

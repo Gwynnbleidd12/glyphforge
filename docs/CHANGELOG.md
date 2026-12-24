@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- LIDLESS: level VIII, the last one. The lantern breaks and only the Eye gives light, which also
+  shows you to it. Being caught costs you the way back to the last seal, after the third the Eye
+  hunts to the gate, and the game has an ending. Maps can say `lantern: no`, `saves: yes` and
+  `chase: yes`.
 - LIDLESS: level VII, both of them. Light calls the Eye and darkness lets the Still One come.
 - LIDLESS: level VI, the Still One. The Eye sleeps until the seal is taken (`eye: later` in a
   map). Doors keep the Still One out.

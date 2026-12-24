@@ -66,8 +66,11 @@ class Painter:
         has the brightness of every lamp of the level. Returns luma, color."""
         wall, depth = view.wall, view.depth
         surface = np.where(wall, self.walls(view), self.floor(view))
-        warm = np.clip(1.0 - depth / WARM_REACH, 0.0, 1.0)[..., None]
-        color = np.where(wall[..., None], F.mix(BONE, WARM, warm), FLOOR)
+        if lantern > 0.0 or self.level.lantern:
+            warm = np.clip(1.0 - depth / WARM_REACH, 0.0, 1.0)[..., None]
+            color = np.where(wall[..., None], F.mix(BONE, WARM, warm), FLOOR)
+        else:  # broken for good: each light brings its own color
+            color = np.zeros((*surface.shape, 3), np.float32)
         if lantern > 0.0:
             light = lantern * T.LIGHT * self.beam(view.grid) / (1.0 + T.FALLOFF * depth * depth)
             light *= F.smoothstep(T.LIGHT_RADIUS, 0.55 * T.LIGHT_RADIUS, depth)
@@ -317,11 +320,11 @@ def tremble(view, luma, color, side, away, strength, t):
     color[on] = BONE
 
 
-def pose_of(eye, player, blood, t):
+def pose_of(eye, player, blood, t, lids=1.0):
     """How the Eye looks from where the player stands.
 
     Its iris faces the player only while it looks there; when it looks away, only the white
-    of the ball is left to see.
+    of the ball is left to see. ``lids`` 0 is shut.
     """
     towards = math.atan2(player[1] - eye.y, player[0] - eye.x)
     off = float(F.angle_between(eye.gaze, towards)) / math.pi  # -1..1, 0 looks at you
@@ -329,8 +332,8 @@ def pose_of(eye, player, blood, t):
     return Pose(
         gaze=(-2.1 * off, 0.05 * math.sin(0.7 * t)),
         pupil=pupil,
-        upper=0.80 + 0.20 * eye.focus,
-        lower=0.80 + 0.20 * eye.focus,
+        upper=(0.80 + 0.20 * eye.focus) * lids,
+        lower=(0.80 + 0.20 * eye.focus) * lids,
         blood=0.15 + blood * eye.focus,
         breath=math.sin(1.1 * t),
     )

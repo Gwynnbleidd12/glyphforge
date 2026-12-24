@@ -176,7 +176,8 @@ def test_all_levels_then_the_title(game):
         scene.player.x, scene.player.y = scene.level.doorstep
         run(game, 0.1)
         assert scene.phase == "escaped"
-        run(game, parts(game).T.ESCAPED_TIME)
+        tuning = parts(game).T
+        run(game, tuning.END_TIME if scene.level.chase else tuning.ESCAPED_TIME)
     assert scene.menu.screen == "title" and scene.reached == 0
     assert scene.total > 0.0
 

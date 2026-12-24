@@ -4,6 +4,7 @@ patrol      drifts from waypoint to waypoint and looks around
 suspicious  stops and stares at where something was
 hunt        goes for the player
 search      looks around at the last place it knows, then at corners nearby
+chase       the end of the last level: it always knows where the player is
 
 ``focus`` is the warning: it grows only while the Eye sees the player, the pupil and the light
 show it, and no hunt starts before it is full.
@@ -19,8 +20,14 @@ from . import tuning as T
 
 BODY = 0.30  # half width when it squeezes through doors
 ARRIVED = 0.2
-TURN = {"patrol": 2.2, "suspicious": 5.0, "hunt": 7.0, "search": 3.2}  # radians per second
-SWEEP = {"patrol": 0.85, "suspicious": 0.0, "hunt": 0.0, "search": 1.25}  # radians to each side
+TURN = {
+    "patrol": 2.2,
+    "suspicious": 5.0,
+    "hunt": 7.0,
+    "search": 3.2,
+    "chase": 7.0,
+}  # radians per second
+SWEEP = {"patrol": 0.85, "suspicious": 0.0, "hunt": 0.0, "search": 1.25, "chase": 0.0}  # radians
 SWEEP_FREQ = 0.23  # Hz
 
 
@@ -47,11 +54,11 @@ class Eye:
 
     # -- senses ------------------------------------------------------------------------
 
-    def sees(self, world, player, lamplit=False):
+    def sees(self, world, player, lamplit=False, dark=None):
         """In reach, inside the cone of its gaze, and no wall in between."""
         dx, dy = player.x - self.x, player.y - self.y
         away = math.hypot(dx, dy)
-        reach = T.NOTICE_LIT if player.lit else T.NOTICE_DARK
+        reach = T.NOTICE_LIT if player.lit else dark or T.NOTICE_DARK
         if away > (max(reach, T.NOTICE_LAMP) if lamplit else reach):
             return False
         off = abs(angle_between(math.atan2(dy, dx), self.gaze))
@@ -66,22 +73,24 @@ class Eye:
 
     # -- one tick ----------------------------------------------------------------------
 
-    def step(self, dt, level, doors, player, noise, rng, lamplit=False, noise_at=None):
+    def step(self, dt, level, doors, player, noise, rng, lamplit=False, noise_at=None, dark=None):
         """Sense, decide, move. ``noise`` is how many tiles away one hears the player now;
         ``lamplit`` says that the light of a lamp falls on the player. A noise somewhere else
-        has its place in ``noise_at``."""
+        has its place in ``noise_at``. ``dark`` replaces how far it sees without a lantern."""
         world, self.doors = level.map, doors
         place = (player.x, player.y)
         noise_at = noise_at or place
         self.clock += dt
         self.time += dt
-        self.seeing = self.sees(doors.sight, player, lamplit)
+        self.seeing = self.sees(doors.sight, player, lamplit, dark)
         heard = noise > 0.0 and self.hears(world, noise_at, noise)
-        if self.seeing or heard:
+        if self.state == "chase":
+            self.known = list(place)
+        elif self.seeing or heard:
             self.known = list(place if self.seeing else noise_at)
         self.unseen = 0.0 if self.seeing else self.unseen + dt
         change = 1.0 / max(T.WARNING, T.FAIR) if self.seeing else -1.0 / T.FORGETS
-        if self.state != "hunt":
+        if self.state not in ("hunt", "chase"):
             self.focus = min(1.0, max(0.0, self.focus + change * dt))
         getattr(self, self.state)(dt, level, heard, rng)
         self.look(dt)
@@ -119,6 +128,11 @@ class Eye:
         if self.unseen > T.LOSES or (arrived and not self.seeing):
             self.focus = 0.5
             self.begin_search(level, rng)
+
+    def chase(self, dt, level, heard, rng):
+        self.focus = 1.0
+        if self.time > T.CHASE_WAIT:
+            self.walk(dt, self.doors.ways, self.known, T.CHASE_SPEED)
 
     def search(self, dt, level, heard, rng):
         if self.focus >= 1.0:
@@ -185,7 +199,7 @@ class Eye:
 
     def look(self, dt):
         """Turn the gaze: to what it knows about, or from side to side along its way."""
-        if self.seeing or self.state in ("suspicious", "hunt"):
+        if self.seeing or self.state in ("suspicious", "hunt", "chase"):
             wanted = math.atan2(self.known[1] - self.y, self.known[0] - self.x)
         else:
             swing = math.sin(2.0 * math.pi * SWEEP_FREQ * self.clock)

@@ -19,6 +19,7 @@ FALLOFF = 0.05  # how fast it gets dark with distance
 LIGHT_RADIUS = 11.0  # nothing is lit beyond this
 BEAM = (0.75, 0.60)  # how narrow the light is, across and up; 0 is even
 FLICKER = 0.05
+LANTERN_LASTS = 3.5  # seconds until it breaks for good in the last level
 
 # --- lamps on the walls ----------------------------------------------------------------------
 LAMP = 1.35  # brightness on the wall behind it
@@ -48,6 +49,7 @@ DOOR_HEARD = 16.0  # you hear doors up to here: somebody else opened them
 NOTICE_LIT = 9.0  # sees you from here while the lantern is on
 NOTICE_LAMP = 12.0  # sees you from here while you stand in the light of a lamp
 NOTICE_DARK = 1.5  # and while it is off
+NOTICE_GLOW = 4.5  # in the last level it also sees what its own red light falls on
 VIEW_ANGLE = 110.0  # degrees, the cone that follows its gaze
 TOUCH = 0.8  # bumping into it is noticed from any side
 NOISE_EVERY = 0.40  # seconds between running steps
@@ -67,6 +69,13 @@ PATROL_SPEED = 1.2
 SEARCH_SPEED = 1.6
 HUNT_SPEED = 2.4  # between WALK and RUN
 CATCH = 0.75  # this close during a hunt
+
+# --- the last level --------------------------------------------------------------------------
+CHASE_WAIT = 1.5  # it stares this long after the last seal, then it comes
+CHASE_SPEED = 2.75  # you run 3.3 and walk 1.9
+CHASE_RADIUS = 9.0  # its light reaches farther then, so that you see where you run
+BLINKS_EVERY = 5.5  # until the last seal it blinks, and its light with it
+BLINK = 0.24
 
 # --- what the Eye looks like ---------------------------------------------------------------
 EYE_SIZE = 1.9  # tiles from corner to corner
@@ -97,5 +106,8 @@ HUM_BEHIND = 0.6  # quieter when it is behind you, so you can tell
 REACH = 0.7  # takes the seal and opens the gate from here
 CAUGHT_TIME = 1.8  # until the level starts again; at most 2
 ESCAPED_TIME = 3.5  # the time is shown before the next level starts
+END_DARK = 5.0  # after the last gate: nothing to see and nothing to hear
+END_BLINK = 1.1
+END_TIME = 7.6  # and then the title
 INTRO = 1.6  # a level begins black, with its number
 TOLD = 2.2  # how long the count of seals or stones is shown

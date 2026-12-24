@@ -5,7 +5,7 @@ glyphforge play games/lidless/try_level.py
 
 from .scene import Lidless
 
-NUMBER = 7  # the level to try
+NUMBER = 8  # the level to try
 
 
 class TryLevel(Lidless):
@@ -18,4 +18,7 @@ class TryLevel(Lidless):
         self.enter_level(NUMBER - 1)
 
     def finish_level(self):
-        self.enter_level(self.number)
+        if self.number + 1 == len(self.all_levels):
+            super().finish_level()  # the end of the game leads to the title
+        else:
+            self.enter_level(self.number)
