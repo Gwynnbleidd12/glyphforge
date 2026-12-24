@@ -98,7 +98,7 @@ class Eye:
         if self.rest > 0.0:
             self.rest -= dt
             return
-        if self.walk(dt, level.map, level.waypoints[self.waypoint], T.PATROL_SPEED):
+        if self.walk(dt, self.doors.ways, level.waypoints[self.waypoint], T.PATROL_SPEED):
             self.waypoint = (self.waypoint + 1) % len(level.waypoints)
             self.rest = T.REST
 
@@ -115,7 +115,7 @@ class Eye:
             self.back_to_patrol(level)
 
     def hunt(self, dt, level, heard, rng):
-        arrived = self.walk(dt, level.map, self.known, T.HUNT_SPEED)
+        arrived = self.walk(dt, self.doors.ways, self.known, T.HUNT_SPEED)
         if self.unseen > T.LOSES or (arrived and not self.seeing):
             self.focus = 0.5
             self.begin_search(level, rng)
@@ -132,7 +132,7 @@ class Eye:
         if self.rest > 0.0:
             self.rest -= dt
             self.looked += dt
-        elif self.walk(dt, level.map, target, T.SEARCH_SPEED):
+        elif self.walk(dt, self.doors.ways, target, T.SEARCH_SPEED):
             self.corners = self.corners[1:]
             self.rest = T.REST
         elif self.looked > 0.0:

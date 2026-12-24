@@ -8,7 +8,8 @@ from glyphforge.world import Map, MapError, steps_to
 
 DIGITS = "0123456789"
 HANGS = 0.36  # tiles from the middle of its tile to a lamp
-FLAGS = {"eye": True, "seal": True}  # what a level has unless its header says no
+FLAGS = {"eye": "yes", "seal": "yes"}  # what a level has unless its header says no
+VALUES = {"eye": ("yes", "no", "later"), "seal": ("yes", "no")}  # later: after a seal
 
 
 def read_header(text):
@@ -16,10 +17,13 @@ def read_header(text):
     flags, lines = dict(FLAGS), text.strip("\n").splitlines()
     while lines and (":" in lines[0] or not lines[0].strip()):
         name, _, value = (part.strip() for part in lines.pop(0).partition(":"))
-        if name and (name not in FLAGS or value not in ("yes", "no")):
+        if name and (name not in FLAGS or value not in VALUES[name]):
             raise MapError(f"unknown header line {name}: {value}")
         if name:
-            flags[name] = value == "yes"
+            flags[name] = value
+    flags = {name: value != "no" for name, value in flags.items()} | {
+        "late": flags["eye"] == "later"
+    }
     return flags, "\n".join(lines)
 
 
@@ -27,8 +31,9 @@ class Level:
     """A map with one player, one Eye, one exit, at least one seal and two waypoints.
 
     ``map`` has every door open; see doors.py for the rest. Lines like ``eye: no`` above the
-    map change what the level needs. ``W`` is where the Still One stands at first, ``L`` is a
-    floor tile with a lamp on the wall next to it, ``O`` a stone.
+    map change what the level needs; with ``eye: later`` it wakes up at the first seal. ``W``
+    is where the Still One stands at first, ``L`` a floor tile with a lamp on the wall next to
+    it, ``O`` a stone.
     """
 
     def __init__(self, text):
@@ -44,6 +49,7 @@ class Level:
                 raise MapError(f"the level needs exactly one {char} ({name})")
         self.player, self.exit = world.marks["P"][0], world.marks["X"][0]
         self.eye = world.marks["E"][0] if flags["eye"] else None
+        self.late = flags["late"]  # the Eye wakes up when the first seal is taken
         stills = world.marks.get("W", [])
         if len(stills) > 1:
             raise MapError("the level has more than one W (Still One)")

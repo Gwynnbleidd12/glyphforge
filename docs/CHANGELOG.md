@@ -2,12 +2,14 @@
 
 ## Unreleased
 
+- LIDLESS: level VI, the Still One. The Eye sleeps until the seal is taken (`eye: later` in a
+  map). Doors keep the Still One out.
 - LIDLESS: level V, the stones. Walking over a stone (`O` in a map) picks it up, up to three; the
   right mouse button throws one. The Eye goes to where it lands; it can put out a distant lamp.
 - LIDLESS: level IV, the lamps. Lamps on the walls (`L` in a map) show the player to the Eye even
   with the lantern off; `E` puts one out for good, with a faint sound.
 - LIDLESS: the Still One, an enemy that is drawn as a wall and moves only while no light is on
-  it. So far only in a test room, `games/lidless/still_room.py`, which is not in the menu.
+  it. `games/lidless/still_room.py` is a room with nothing else in it.
 - LIDLESS: a map file can start with `eye: no` and `seal: no`; `W` marks the Still One.
 
 ## 0.8.0 - LIDLESS content (2026-12-24)

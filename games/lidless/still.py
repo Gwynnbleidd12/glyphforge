@@ -29,11 +29,12 @@ class Still:
     warned: bool = False  # the warning was announced
     lit: bool = False
 
-    def step(self, dt, level, doors, player, eyes, lamps, fov, aspect):
+    def step(self, dt, level, doors, player, eyes, lamps, fov, aspect, other=None):
         """One tick. Returns "step", "warn", "take" or None.
 
         ``eyes`` are the (x, y, angle) from which the player looks in this tick and the one
         before, ``lamps`` are (x, y, radius) of lights that stay where they are.
+        ``other`` is where the Eye is.
         """
         here, you = (self.x, self.y), (player.x, player.y)
         world = doors.sight
@@ -69,7 +70,7 @@ class Still:
         self.waited += dt
         if self.waited < T.STILL_STEP:
             return None
-        goal = self.next_tile(level, world, you, shown)
+        goal = self.next_tile(level, world, you, shown, other)
         doors.block = here
         if goal is None:
             return None
@@ -77,8 +78,9 @@ class Still:
         doors.block = goal
         return "step"
 
-    def next_tile(self, level, world, you, shown):
-        """A neighbor that is closer to the player, free and dark, or None."""
+    def next_tile(self, level, world, you, shown, other):
+        """A neighbor that is closer to the player, free and dark, or None. It opens no doors
+        and never stands on what the player needs."""
         steps = steps_to(level.map, you)
         row, col = level.map.tile(self.x, self.y)
         if not 0 < steps[row, col] <= T.STILL_SENSES:
@@ -90,7 +92,9 @@ class Still:
                 continue
             if max(abs(place[0] - you[0]), abs(place[1] - you[1])) < HALF_TILE + T.BODY + 0.05:
                 continue  # it never closes around somebody
-            if place != level.doorstep:
+            if other and math.dist(place, other) < 1.2:
+                continue
+            if place != level.doorstep and place not in level.doors and place not in level.seals:
                 ways.append((math.dist(place, you), place))
         for _, place in sorted(ways):
             if not shown(place):

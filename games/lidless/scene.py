@@ -40,8 +40,9 @@ from .still import Still
 from .stones import Stone
 
 # Read while loading; saving a map reloads the game. I is about light, II about noise,
-# III about both, IV about lamps, V about stones.
-LEVELS = [Level.load(f"level{n}.txt") for n in (1, 2, 3, 4, 5)]
+# III about both, IV about lamps, V about stones,
+# VI about the Still One.
+LEVELS = [Level.load(f"level{n}.txt") for n in range(1, 7)]
 
 BLOOM, BLOOM_THRESHOLD, BLOOM_RADIUS = 0.15, 0.18, 1.1
 CHROMA, CHROMA_HUNT = 0.05, 0.45
@@ -127,9 +128,9 @@ class Lidless(Scene):
     def begin(self):
         """The level from the start."""
         self.player = Player(*self.level.player, self.level.start_angle)
-        self.eye = Eye(*self.level.eye) if self.level.eye else None
-        if self.eye:
-            self.eye.back_to_patrol(self.level)
+        self.eye = None
+        if self.level.eye and not self.level.late:
+            self.wake_eye()
         self.still = Still(*self.level.still) if self.level.still else None
         self.doors = Doors(self.level)
         self.doors.block = self.level.still
@@ -149,6 +150,11 @@ class Lidless(Scene):
         self.heart = 0.0
         self.sharp.snap(0.0)
         self.keep_last()
+
+    def wake_eye(self):
+        """The Eye begins its patrol."""
+        self.eye = Eye(*self.level.eye)
+        self.eye.back_to_patrol(self.level)
 
     def save_state(self):
         return {
@@ -198,7 +204,8 @@ class Lidless(Scene):
             state.pop("eye"),
             state.pop("still", None),
         )
-        if (eye is None, still is None) != (self.eye is None, self.still is None):
+        awake = self.level.eye and (not self.level.late or any(state["taken"]))
+        if (eye is None, still is None) != (not awake, self.still is None):
             return  # the level has other creatures now
         eye, still = eye and Eye(**eye), still and Still(**still)
         spots = [(who.x, who.y) for who in (player, eye, still) if who]
@@ -319,6 +326,10 @@ class Lidless(Scene):
             if not self.taken[i] and math.dist(here, place) < T.REACH:
                 self.taken[i], self.told = True, 0.0
                 ctx.emit("seal", strength=0.8, left=self.taken.count(False))
+                if self.level.late and self.eye is None:
+                    self.wake_eye()
+                    self.last = (*self.last[:4], self.eye.x, self.eye.y)
+                    ctx.emit("eye", to="patrol")
         count = self.taken.count(True)
         for i, light in enumerate(self.locks):
             self.locks[i] += (float(i < count or not self.taken) - light) * min(1.0, 1.5 * ctx.dt)
@@ -409,7 +420,10 @@ class Lidless(Scene):
         burning = zip(self.level.lamps, self.burning, strict=True)
         lamps += [(*p, T.LAMP_RADIUS) for p, burns in burning if burns]
         fov = T.FOV + self.settings.fov
-        what = still.step(ctx.dt, self.level, self.doors, player, eyes, lamps, fov, ctx.grid.aspect)
+        other = (self.eye.x, self.eye.y) if self.eye else None
+        what = still.step(
+            ctx.dt, self.level, self.doors, player, eyes, lamps, fov, ctx.grid.aspect, other
+        )
         place = (still.x, still.y)
         if what == "step":
             self.hear(ctx, "scrape", place, T.STILL_LOUD, T.STILL_HEARD)

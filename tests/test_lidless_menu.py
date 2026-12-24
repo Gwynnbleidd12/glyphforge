@@ -170,7 +170,8 @@ def test_all_levels_then_the_title(game):
     press(game, "enter")
     for number in range(len(parts(game).LEVELS)):
         assert scene.number == scene.reached == number
-        scene.eye.rest = 99.0
+        if scene.eye:
+            scene.eye.rest = 99.0
         scene.taken = [True] * len(scene.level.seals)
         scene.player.x, scene.player.y = scene.level.doorstep
         run(game, 0.1)

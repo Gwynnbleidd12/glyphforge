@@ -53,6 +53,11 @@ class Doors:
         return self.closed(tuple(r < SIGHT for r in self.raised))
 
     @property
+    def ways(self):
+        """The map for finding a way: every door open, the Still One in it."""
+        return self.level.map if self.block is None else self.closed((False,) * len(self.raised))
+
+    @property
     def bodies(self):
         """The map for walking."""
         return self.closed(tuple(r < PASS for r in self.raised))
