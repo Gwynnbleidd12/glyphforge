@@ -22,9 +22,10 @@ from . import tuning as T
 from .doors import Doors
 from .eye import Eye
 from .level import Level
-from .look import BONE, PALE, RED, SEAL_GLOW, SEAL_RADIUS, Painter, finish, pose_of, title
+from .look import BONE, PALE, RED, SEAL_GLOW, SEAL_RADIUS, Painter, finish, pose_of, title, tremble
 from .menu import NUMERALS, Menu, Settings
 from .player import Player
+from .still import Still
 
 # Read while loading; saving a map reloads the game. I is about light, II about noise.
 LEVELS = [Level.load(f"level{n}.txt") for n in (1, 2, 3)]
@@ -33,6 +34,8 @@ BLOOM, BLOOM_THRESHOLD, BLOOM_RADIUS = 0.15, 0.18, 1.1
 CHROMA, CHROMA_HUNT = 0.05, 0.45
 FILLS = 1.45  # the Eye over the whole screen when it has you
 GRAB = 0.35  # seconds until it fills the screen
+PEEK = 0.1  # tiles; less than the body, so it never looks out of a wall
+GATE_FREEZES = 2.6  # tiles; the light of an open gate holds the Still One, too
 BLINK_OUT = 0.35  # seconds of black at the end of being caught
 
 
@@ -50,6 +53,7 @@ class Lidless(Scene):
     cell = (10, 17)
     font = Font(bold=True, wide=True)
     cursor = "system"  # "captured" while one plays
+    levels = None  # other levels than LEVELS, for rooms to try things in
     has_menu = True
     remembers = True
 
@@ -59,11 +63,14 @@ class Lidless(Scene):
         "door": own.door(),
         "seal": own.seal(),
         "menu": snd.wet_tick(0.12),
+        "scrape": own.scrape(),
+        "rattle": own.rattle(),
+        "slam": own.door(),
     }
     voices = {"room": snd.drone(), "hum": own.hum(), "stare": own.stare()}
 
     def setup(self, ctx):
-        self.painters = [Painter(level, self.seed) for level in LEVELS]
+        self.painters = [Painter(level, self.seed) for level in self.all_levels]
         self.menu, self.settings = Menu(), Settings()
         self.reached = 0  # the level to continue with
         self.number = 0  # the level that is played
@@ -80,7 +87,11 @@ class Lidless(Scene):
     @property
     def level(self):
         """The map that is played."""
-        return LEVELS[self.number]
+        return self.all_levels[self.number]
+
+    @property
+    def all_levels(self):
+        return self.levels or LEVELS
 
     @property
     def painter(self):
@@ -101,12 +112,17 @@ class Lidless(Scene):
     def begin(self):
         """The level from the start."""
         self.player = Player(*self.level.player, self.level.start_angle)
-        self.eye = Eye(*self.level.eye)
-        self.eye.back_to_patrol(self.level)
+        self.eye = Eye(*self.level.eye) if self.level.eye else None
+        if self.eye:
+            self.eye.back_to_patrol(self.level)
+        self.still = Still(*self.level.still) if self.level.still else None
         self.doors = Doors(self.level)
+        self.doors.block = self.level.still
         self.taken = [False] * len(self.level.seals)
         self.told = 99.0  # seconds since the last seal was taken
-        self.locks = [0.0] * len(self.level.seals)  # how bright each part of the gate shines
+        # How bright each part of the gate shines. Without seals it is open from the start.
+        self.locks = [0.0] * len(self.level.seals) or [1.0]
+        self.taker = "eye"  # or "still": who caught the player
         self.phase = "play"  # "caught", "escaped"
         self.phase_time = 0.0
         self.clock = 0.0
@@ -125,7 +141,9 @@ class Lidless(Scene):
             "intro": self.intro,
             "stare": list(self.stare),
             "player": asdict(self.player),
-            "eye": asdict(self.eye),
+            "eye": asdict(self.eye) if self.eye else None,
+            "still": asdict(self.still) if self.still else None,
+            "taker": self.taker,
             "taken": self.taken,
             "told": self.told,
             "locks": self.locks,
@@ -141,30 +159,39 @@ class Lidless(Scene):
     def load_state(self, state):
         state = copy.deepcopy(state)
         self.settings = Settings.of(state.pop("settings", {}))
-        self.reached = min(state.pop("reached", 0), len(LEVELS) - 1)
+        self.reached = min(state.pop("reached", 0), len(self.all_levels) - 1)
         number, screen = state.pop("number", 0), state.pop("screen", "title")
         before = state.pop("before", "title")
-        if number >= len(LEVELS):
+        if number >= len(self.all_levels):
             return
         self.number = number
         self.begin()
         self.show(screen)
         self.menu.before = before
-        player, eye = Player(**state.pop("player")), Eye(**state.pop("eye"))
-        spots = [(player.x, player.y), (eye.x, eye.y)]
+        player, eye, still = (
+            Player(**state.pop("player")),
+            state.pop("eye"),
+            state.pop("still", None),
+        )
+        if (eye is None, still is None) != (self.eye is None, self.still is None):
+            return  # the level has other creatures now
+        eye, still = eye and Eye(**eye), still and Still(**still)
+        spots = [(who.x, who.y) for who in (player, eye, still) if who]
         if any(self.level.map.blocked(*self.level.map.tile(*p)) for p in spots):
             return  # the map changed under their feet: start over
         if len(state["taken"]) != len(self.level.seals) or len(state["raised"]) != len(
             self.level.doors
         ):
             return
-        self.player, self.eye = player, eye
+        self.player, self.eye, self.still = player, eye, still
+        self.doors.block = (still.x, still.y) if still else None
         self.doors.raised, self.doors.wait = state.pop("raised"), state.pop("wait")
         self.doors.last = list(self.doors.raised)
-        self.eye.waypoint %= len(self.level.waypoints)
+        if eye:
+            eye.waypoint %= len(self.level.waypoints)
         for name, value in state.items():
             setattr(self, name, value)
-        self.sharp.snap(self.eye.focus)
+        self.sharp.snap(eye.focus if eye else 0.0)
         self.keep_last()
 
     # -- every tick --------------------------------------------------------------------
@@ -187,7 +214,7 @@ class Lidless(Scene):
                 self.begin()
         elif self.phase_time >= T.ESCAPED_TIME:
             self.finish_level()
-        self.sharp.target = self.eye.focus
+        self.sharp.target = self.eye.focus if self.eye else 0.0
         self.sharp.step(ctx.dt)
         shift = CHROMA + CHROMA_HUNT * unit(self.sharp.value) * self.near()
         self.fx.chroma.amount = 0.0 if self.settings.calm else shift
@@ -195,7 +222,7 @@ class Lidless(Scene):
     def finish_level(self):
         """On to the next one, or back to the title after the last."""
         self.total += self.clock
-        if self.number + 1 < len(LEVELS):
+        if self.number + 1 < len(self.all_levels):
             self.enter_level(self.number + 1)
         else:
             self.reached = 0
@@ -238,13 +265,15 @@ class Lidless(Scene):
         noise = player.step(ctx.dt, ctx.input.keys_down, turn, self.doors.bodies)
         if player.stepped:
             ctx.emit("step", strength=T.STEP_LOUD[player.running])
-        spots = [(player.x, player.y), (eye.x, eye.y)]
+        spots = [(player.x, player.y), *([(eye.x, eye.y)] if eye else [])]
         for place, opens in self.doors.step(ctx.dt, spots):
             self.hear(ctx, "door", place, 1.0 if opens else 0.7, T.DOOR_HEARD)
-        before = eye.state
-        eye.step(ctx.dt, self.level, self.doors, player, noise, ctx.rng)
-        if eye.state != before:
-            ctx.emit("eye", to=eye.state)
+        if eye:
+            before = eye.state
+            eye.step(ctx.dt, self.level, self.doors, player, noise, ctx.rng)
+            if eye.state != before:
+                ctx.emit("eye", to=eye.state)
+        taken = self.still is not None and self.step_still(ctx)
 
         here = (player.x, player.y)
         self.told += ctx.dt
@@ -254,14 +283,40 @@ class Lidless(Scene):
                 ctx.emit("seal", strength=0.8, left=self.taken.count(False))
         count = self.taken.count(True)
         for i, light in enumerate(self.locks):
-            self.locks[i] += (float(i < count) - light) * min(1.0, 1.5 * ctx.dt)
+            self.locks[i] += (float(i < count or not self.taken) - light) * min(1.0, 1.5 * ctx.dt)
         # The gate is part of the wall, so its tile starts half a tile before its middle.
         if all(self.taken) and math.dist(here, self.level.exit) < 0.5 + T.REACH:
             self.enter(ctx, "escaped")
-        elif eye.state == "hunt" and eye.seeing and math.dist(here, (eye.x, eye.y)) < T.CATCH:
+        elif taken:
             self.catches += 1
+            self.taker = "still"
+            self.enter(ctx, "caught")
+            ctx.emit("slam", strength=1.0)
+        elif (
+            eye and eye.state == "hunt" and eye.seeing and math.dist(here, (eye.x, eye.y)) < T.CATCH
+        ):
+            self.catches += 1
+            self.taker = "eye"
             self.enter(ctx, "caught")
         self.beat(ctx)
+
+    def step_still(self, ctx):
+        """One tick of the Still One. True when it takes the player."""
+        player, still = self.player, self.still
+        # The picture between two ticks starts from the last one, so both views count. A look
+        # from a little to the left and right finds what is about to show behind a corner.
+        x, y, angle = player.x, player.y, player.angle
+        dx, dy = -PEEK * math.sin(angle), PEEK * math.cos(angle)
+        eyes = [(x + dx, y + dy, angle), (x - dx, y - dy, angle), self.last[:3]]
+        lamps = [(*self.level.doorstep, GATE_FREEZES)] if min(self.locks) > 0.5 else []
+        fov = T.FOV + self.settings.fov
+        what = still.step(ctx.dt, self.level, self.doors, player, eyes, lamps, fov, ctx.grid.aspect)
+        place = (still.x, still.y)
+        if what == "step":
+            self.hear(ctx, "scrape", place, T.STILL_LOUD, T.STILL_HEARD)
+        elif what == "warn":
+            self.hear(ctx, "rattle", place, 1.0, T.STILL_HEARD)
+        return what == "take"
 
     def enter(self, ctx, phase):
         self.phase, self.phase_time = phase, 0.0
@@ -288,15 +343,23 @@ class Lidless(Scene):
             ctx.emit("beat", strength=mix(*T.HEART_LOUD, self.near()))
 
     def near(self):
-        """0 the Eye is far away .. 1 it is right here. Walls do not matter to a heart."""
+        """0 the Eye is far away .. 1 it is right here. Walls do not matter to a heart.
+
+        The heart says nothing about the Still One, except when it reaches for you.
+        """
+        alarm = self.still.alarm if self.still else 0.0
+        if self.eye is None:
+            return alarm
         away = math.dist((self.player.x, self.player.y), (self.eye.x, self.eye.y))
-        return smoothstep(*T.HEAR_EYE, away)
+        return max(alarm, smoothstep(*T.HEAR_EYE, away))
 
     def voice_levels(self):
         if self.menu.screen != "play":
             return {"room": Volume(T.ROOM)}
         if self.phase == "escaped" or self.blackout() > 0.0:
             return {}
+        if self.eye is None:
+            return {"room": Volume(T.ROOM)}
         side, away = self.side((self.eye.x, self.eye.y))
         behind = mix(T.HUM_BEHIND, 1.0, 0.5 + 0.5 * math.cos(side))
         loud = mix(*T.HUM, self.near()) * behind
@@ -313,7 +376,8 @@ class Lidless(Scene):
     def keep_last(self):
         """What the frames between two ticks start from."""
         player, eye = self.player, self.eye
-        self.last = (player.x, player.y, player.angle, player.walked, eye.x, eye.y)
+        spot = (eye.x, eye.y) if eye else (0.0, 0.0)
+        self.last = (player.x, player.y, player.angle, player.walked, *spot)
         self.doors.last = list(self.doors.raised)
 
     def blackout(self):
@@ -341,12 +405,21 @@ class Lidless(Scene):
     def render_world(self, ctx, menu=()):
         """What the player sees; dark behind the lines of a menu."""
         player, eye, grid = self.player, self.eye, ctx.grid
-        now = (player.x, player.y, player.angle, player.walked, eye.x, eye.y)
+        spot = (eye.x, eye.y) if eye else (0.0, 0.0)
+        now = (player.x, player.y, player.angle, player.walked, *spot)
         x, y, angle, walked, eye_x, eye_y = (
             mix(a, b, ctx.alpha) for a, b in zip(self.last, now, strict=True)
         )
         grabbed = smoothstep(0.0, GRAB, self.phase_time) if self.phase == "caught" else 0.0
-        if grabbed:  # you are turned towards it
+        walled = bool(grabbed) and self.taker == "still"
+        if walled:  # you are turned to the wall, and it comes closer until it is all there is
+            still = self.still
+            side = math.atan2(still.y - y, still.x - x)
+            angle += grabbed * float(angle_between(side, angle))
+            gap = math.dist((x, y), (still.x, still.y)) - 0.5 * math.sqrt(2.0) - 0.12
+            close = smoothstep(0.1, 0.9, self.phase_time) * max(0.0, gap)
+            x, y = x + close * math.cos(side), y + close * math.sin(side)
+        elif grabbed:  # you are turned towards it
             angle += grabbed * float(angle_between(math.atan2(eye_y - y, eye_x - x), angle))
         sway = (
             self.settings.sway * T.SWAY * player.pace * math.sin(2.0 * math.pi * walked / T.STRIDE)
@@ -361,18 +434,22 @@ class Lidless(Scene):
         wave = math.sin(11.0 * t) * math.sin(7.3 * t + 1.0) + 0.5 * math.sin(23.0 * t)
         flicker = 0.0 if self.settings.calm else T.FLICKER
         lantern = float(player.lit) * (1.0 + flicker * wave)
-        lights = [(eye_x, eye_y, mix(T.GLOW, T.GLOW_SHARP, sharp), T.GLOW_RADIUS, RED)]
+        if walled:
+            lantern = max(lantern, (0.6 if self.settings.calm else 1.4) * grabbed)
+        lights = []
+        if eye:
+            lights.append((eye_x, eye_y, mix(T.GLOW, T.GLOW_SHARP, sharp), T.GLOW_RADIUS, RED))
         seals = [p for p, taken in zip(self.level.seals, self.taken, strict=True) if not taken]
         lights += [(*p, SEAL_GLOW, SEAL_RADIUS, PALE) for p in seals]
         shine = sum(self.locks) / len(self.locks)
         if shine > 0.01:
             lights.append((*self.level.doorstep, 0.6 * shine, 3.0, PALE))
         self.painter.shadows = self.doors.sight
-        pose = pose_of(eye, (x, y), 0.8, t)
+        pose = pose_of(eye, (x, y), 0.8, t) if eye else None
         things = [(p, "seal", None) for p in seals]
-        if not grabbed:
+        if eye and (walled or not grabbed):
             things.append(((eye_x, eye_y), "eye", pose))
-        if grabbed == 1.0:  # nothing of the world is left to see
+        if grabbed == 1.0 and not walled:  # nothing of the world is left to see
             luma, color = np.zeros(grid.shape, np.float32), np.zeros((*grid.shape, 3), np.float32)
         else:
             solid, shown = view, []
@@ -397,7 +474,13 @@ class Lidless(Scene):
             else:  # the door again, over everything that is farther away
                 at, luma[at], color[at] = more
 
-        if grabbed:
+        if self.still and self.still.alarm > 0.0 and self.phase == "play":
+            side, away = self.side((self.still.x, self.still.y))
+            strength = math.sin(math.pi * min(1.0, 0.15 + 0.85 * self.still.alarm))
+            tremble(
+                view, luma, color, side, away, strength * (0.6 if self.settings.calm else 1.0), t
+            )
+        if grabbed and not walled:
             luma *= 1.0 - grabbed
             if not self.settings.calm:
                 pose.gaze = (0.03 * math.sin(31.0 * t), 0.03 * math.sin(37.0 * t))
@@ -411,7 +494,7 @@ class Lidless(Scene):
         if self.phase == "escaped":
             gone = smoothstep(0.0, 1.2, self.phase_time)
             seconds = int(self.clock)
-            if self.number + 1 == len(LEVELS):  # the end: all levels together
+            if self.number + 1 == len(self.all_levels):  # the end: all levels together
                 seconds = int(self.total + self.clock)
             text = f"{seconds // 60}:{seconds % 60:02d}"
             words = [(grid.rows // 2, text, PALE)] if gone == 1.0 else []
@@ -420,22 +503,34 @@ class Lidless(Scene):
         if self.phase == "play" and self.told < T.TOLD:
             text = "  ".join("(o)" if taken else "(-)" for taken in sorted(self.taken)[::-1])
             words = [(int(0.85 * grid.rows), text, PALE)]
-        if self.intro > 0.0:
+        if self.intro > 0.0 and self.levels is None:
             words = [(grid.rows // 2, NUMERALS[self.number], PALE)]
         bright = smoothstep(0.5 * T.INTRO, 0.0, self.intro) * (1.0 - self.blackout())
         return finish(luma, color, bright, words)
 
     def debug(self):
-        eye, player = self.eye, self.player
-        return {
+        eye, still, player = self.eye, self.still, self.player
+        here = (player.x, player.y)
+        out = {
             "screen": self.menu.screen,
             "level": self.number + 1,
-            "eye": eye.state,
-            "sees you": eye.seeing,
-            "focus": eye.focus,
-            "distance": math.dist((player.x, player.y), (eye.x, eye.y)),
             "lantern": player.lit,
-            "position": (player.x, player.y),
+            "position": here,
             "seals": self.taken.count(True),
             "caught": self.catches,
         }
+        if eye:
+            out |= {
+                "eye": eye.state,
+                "sees you": eye.seeing,
+                "focus": eye.focus,
+                "distance": math.dist(here, (eye.x, eye.y)),
+            }
+        if still:
+            out |= {
+                "still one": (still.x, still.y),
+                "still lit": still.lit,
+                "still alarm": still.alarm,
+                "still distance": math.dist(here, (still.x, still.y)),
+            }
+        return out

@@ -7,23 +7,50 @@ import numpy as np
 from glyphforge.world import Map, MapError, steps_to
 
 DIGITS = "0123456789"
+FLAGS = {"eye": True, "seal": True}  # what a level has unless its header says no
+
+
+def read_header(text):
+    """Split ``name: yes`` lines from the map below them. Returns the flags and the map."""
+    flags, lines = dict(FLAGS), text.strip("\n").splitlines()
+    while lines and (":" in lines[0] or not lines[0].strip()):
+        name, _, value = (part.strip() for part in lines.pop(0).partition(":"))
+        if name and (name not in FLAGS or value not in ("yes", "no")):
+            raise MapError(f"unknown header line {name}: {value}")
+        if name:
+            flags[name] = value == "yes"
+    return flags, "\n".join(lines)
 
 
 class Level:
     """A map with one player, one Eye, one exit, at least one seal and two waypoints.
 
-    ``map`` has every door open; see doors.py for the rest.
+    ``map`` has every door open; see doors.py for the rest. Lines like ``eye: no`` above the
+    map change what the level needs. ``W`` is where the Still One stands at first.
     """
 
     def __init__(self, text):
-        self.map = world = Map.parse(text, solid="#X", marks="PESD" + DIGITS)
-        for char, name in (("P", "player"), ("E", "Eye"), ("X", "exit")):
+        flags, text = read_header(text)
+        self.map = world = Map.parse(text, solid="#X", marks="PESDW" + DIGITS)
+        needed = [("P", "player"), ("E", "Eye"), ("X", "exit")]
+        if not flags["eye"]:
+            needed.remove(("E", "Eye"))
+            if "E" in world.marks or any(d in world.marks for d in DIGITS):
+                raise MapError("the level says eye: no, but has an Eye or waypoints")
+        for char, name in needed:
             if len(world.marks.get(char, ())) != 1:
                 raise MapError(f"the level needs exactly one {char} ({name})")
-        self.player, self.eye, self.exit = (world.marks[c][0] for c in "PEX")
+        self.player, self.exit = world.marks["P"][0], world.marks["X"][0]
+        self.eye = world.marks["E"][0] if flags["eye"] else None
+        stills = world.marks.get("W", [])
+        if len(stills) > 1:
+            raise MapError("the level has more than one W (Still One)")
+        self.still = stills[0] if stills else None
         self.seals = world.marks.get("S", [])
         self.doors = world.marks.get("D", [])
-        if not self.seals:
+        if flags["seal"] != bool(self.seals):
+            if self.seals:
+                raise MapError("the level says seal: no, but has one")
             raise MapError("the level needs at least one S (seal)")
         self.waypoints = []
         for digit in DIGITS:
@@ -31,12 +58,14 @@ class Level:
             if len(places) > 1:
                 raise MapError(f"waypoint {digit} is there twice")
             self.waypoints += places
-        if len(self.waypoints) < 2:
+        if flags["eye"] and len(self.waypoints) < 2:
             raise MapError("the Eye needs at least two waypoints (digits)")
         self.steps = steps_to(world, self.player)
         self.doorstep = self._doorstep()
         places = [("seal", place) for place in self.seals]
-        places += [("exit", self.doorstep), ("Eye", self.eye)]
+        places += [("exit", self.doorstep)]
+        places += [("Eye", self.eye)] if self.eye else []
+        places += [("Still One", self.still)] if self.still else []
         for name, place in places:
             if place is None or self.steps[world.tile(*place)] < 0:
                 raise MapError(f"the {name} cannot be reached")

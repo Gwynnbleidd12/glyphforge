@@ -231,6 +231,28 @@ class Painter:
         return F.mix(luma, ball, shows), np.where(shows[..., None] > 0.0, tint, color)
 
 
+def tremble(view, luma, color, side, away, strength, t):
+    """The warning of the Still One: characters around it shiver, even in the dark.
+
+    ``side`` is its direction, 0 straight ahead; behind you it shows at the edge of the picture.
+    """
+    grid, camera = view.grid, view.camera
+    ahead = max(away * math.cos(side), 0.05)
+    across = away * math.sin(side) / (ahead * camera.slope)
+    if math.cos(side) <= 0.0:
+        across = math.copysign(9.0, math.sin(side))
+    wide = min(0.6 / (max(away, 0.7) * camera.slope), 0.8)
+    middle = max(-grid.aspect, min(grid.aspect, across))
+    tall = min(0.62 / (max(away, 0.7) * camera.slope), 1.0)
+    near = np.exp(-(((grid.x - middle) / wide) ** 4) - (grid.y / tall) ** 6)
+    beat = int(t * 24.0)
+    cols, rows = np.meshgrid(np.arange(grid.cols), np.arange(grid.rows))
+    pick = grain(cols + 31 * beat, rows + 17 * beat)
+    on = pick < 0.34 * strength * near
+    luma[on] = np.maximum(luma[on], 0.16 + 0.9 * pick[on])
+    color[on] = BONE
+
+
 def pose_of(eye, player, blood, t):
     """How the Eye looks from where the player stands.
 

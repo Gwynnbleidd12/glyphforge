@@ -57,6 +57,14 @@ GLOW_RADIUS = 4.8
 PUPIL_WIDE = 0.40
 PUPIL_NARROW = 0.14
 
+# --- the Still One ---------------------------------------------------------------------------
+STILL_STEP = 0.9  # seconds in the dark before it is one tile closer; walking you do 1.7
+STILL_SENSES = 40  # tiles to walk; farther away it does not know about you
+STILL_NEAR = 2.0  # it reaches for you from here
+STILL_WARNING = 1.0  # seconds the characters tremble before it takes you
+STILL_HEARD = 16.0  # you hear it scrape up to here
+STILL_LOUD = 0.9
+
 # --- sound ---------------------------------------------------------------------------------
 STEP_LOUD = (0.22, 0.70)  # walking, running; only running is heard by the Eye
 HEART = (54.0, 150.0)  # beats per minute, Eye far away and right here

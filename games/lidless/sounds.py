@@ -59,6 +59,38 @@ def seal():
 
 
 @cache
+def scrape():
+    """The Still One changes its place: dry stone over grit, short, and then nothing."""
+
+    def make(rng):
+        length = rng.uniform(0.26, 0.34)
+        catches = s.band(s.noise(length, rng), 14, 60)  # it sticks and slips
+        rough = np.clip(0.35 + 2.2 * np.abs(catches) / np.abs(catches).max(), 0.0, 1.6)
+        grit = s.band(s.noise(length, rng), 700, 3600) * rough
+        body = s.band(s.noise(length, rng), 110, 420) * rough
+        dry = s.level(grit) + 0.7 * s.level(body)
+        return dry * s.adsr(length, 0.03, 9.0, 1.0, 0.06)
+
+    return Sound(variants(make, range(1, 6)), 0.5, bend=0.0, detune=1.5)
+
+
+@cache
+def rattle():
+    """The warning: small stones tremble, faster and faster."""
+
+    def make(rng):
+        parts, at, gap = [], 0.0, 0.085
+        while at < 0.85:
+            size = 0.012 + 0.006 * rng.random()
+            tick = s.band(s.noise(0.04, rng), 1300, 6000) * s.adsr(0.04, 0.001, size)
+            parts.append((at, (0.45 + 0.65 * at) * tick))
+            at, gap = at + gap * rng.uniform(0.7, 1.3), max(0.028, gap * 0.90)
+        return s.add(*parts)
+
+    return Sound(variants(make, range(1, 4)), 0.55, bend=0.0, detune=0.5)
+
+
+@cache
 def hum():
     """The Eye: a throat that never stops for air. Close to a voice, but not one."""
     length = 12.0

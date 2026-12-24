@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- LIDLESS: the Still One, an enemy that is drawn as a wall and moves only while no light is on
+  it. So far only in a test room, `games/lidless/still_room.py`, which is not in the menu.
+- LIDLESS: a map file can start with `eye: no` and `seal: no`; `W` marks the Still One.
+
 ## 0.8.0 - LIDLESS content (2026-12-24)
 
 ### Added

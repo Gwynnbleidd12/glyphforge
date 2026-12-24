@@ -23,6 +23,7 @@ class Doors:
         self.raised = [0.0] * len(level.doors)
         self.last = list(self.raised)
         self.wait = [0.0] * len(level.doors)  # seconds until it sinks
+        self.block = None  # (x, y) of the Still One, solid like a wall
         self.maps = {}
 
     def step(self, dt, bodies):
@@ -57,10 +58,13 @@ class Doors:
         return self.closed(tuple(r < PASS for r in self.raised))
 
     def closed(self, down):
-        """The map with the doors in ``down`` as walls. Kept, there are only a few."""
-        if down not in self.maps:
+        """The map with the doors in ``down`` and the Still One as walls. Kept: they are few."""
+        key = (down, self.block)
+        if key not in self.maps:
             solid = self.level.map.solid.copy()
             for place, shut in zip(self.level.doors, down, strict=True):
                 solid[self.level.map.tile(*place)] |= shut
-            self.maps[down] = replace(self.level.map, solid=np.asarray(solid), cache={})
-        return self.maps[down]
+            if self.block is not None:
+                solid[self.level.map.tile(*self.block)] = True
+            self.maps[key] = replace(self.level.map, solid=np.asarray(solid), cache={})
+        return self.maps[key]
