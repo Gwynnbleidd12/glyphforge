@@ -47,32 +47,34 @@ class Eye:
 
     # -- senses ------------------------------------------------------------------------
 
-    def sees(self, world, player):
+    def sees(self, world, player, lamplit=False):
         """In reach, inside the cone of its gaze, and no wall in between."""
         dx, dy = player.x - self.x, player.y - self.y
         away = math.hypot(dx, dy)
-        if away > (T.NOTICE_LIT if player.lit else T.NOTICE_DARK):
+        reach = T.NOTICE_LIT if player.lit else T.NOTICE_DARK
+        if away > (max(reach, T.NOTICE_LAMP) if lamplit else reach):
             return False
         off = abs(angle_between(math.atan2(dy, dx), self.gaze))
         if off > math.radians(T.VIEW_ANGLE) / 2.0 and away > T.TOUCH:
             return False
         return sees(world, (self.x, self.y), (player.x, player.y))
 
-    def hears(self, world, place):
+    def hears(self, world, place, reach):
         """Sound goes around corners: the way counts, not the straight line."""
         steps = steps_to(world, place)[world.tile(self.x, self.y)]
-        return 0 <= steps <= T.NOISE_REACH
+        return 0 <= steps <= reach
 
     # -- one tick ----------------------------------------------------------------------
 
-    def step(self, dt, level, doors, player, noise, rng):
-        """Sense, decide, move. ``noise`` says that the player made a loud step."""
+    def step(self, dt, level, doors, player, noise, rng, lamplit=False):
+        """Sense, decide, move. ``noise`` is how many tiles away one hears the player now;
+        ``lamplit`` says that the light of a lamp falls on the player."""
         world, self.doors = level.map, doors
         place = (player.x, player.y)
         self.clock += dt
         self.time += dt
-        self.seeing = self.sees(doors.sight, player)
-        heard = noise and self.hears(world, place)
+        self.seeing = self.sees(doors.sight, player, lamplit)
+        heard = noise > 0.0 and self.hears(world, place, noise)
         if self.seeing or heard:
             self.known = list(place)
         self.unseen = 0.0 if self.seeing else self.unseen + dt

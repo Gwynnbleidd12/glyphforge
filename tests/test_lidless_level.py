@@ -164,7 +164,9 @@ def test_the_stare_is_heard_only_while_it_watches():
     assert scene.voice_levels()["stare"].gain > 0.3
 
 
-@pytest.mark.parametrize("name", ["step", "door", "seal", "hum", "stare"])
+@pytest.mark.parametrize(
+    "name", ["step", "door", "seal", "hum", "stare", "douse", "scrape", "rattle"]
+)
 def test_the_sounds_are_clean(name):
     sim, _ = start(small=False)
     sound = getattr(own(sim, "sounds"), name)()

@@ -1,8 +1,8 @@
 """How the world looks. It only reads the state it is given.
 
-Warm light is the player, red is the Eye, pale is what the player wants. One brightness per
-cell picks the character and dims the color; where no light falls the cell stays empty. The
-look follows docs/look/dungeon_look.py.
+Warm light is the player, red is the Eye, yellow a lamp, pale is what the player wants. One
+brightness per cell picks the character and dims the color; where no light falls the cell stays
+empty. The look follows docs/look/dungeon_look.py.
 """
 
 import math
@@ -16,6 +16,7 @@ from glyphforge.bodies.eye import HALF, PALETTE, EyeBody, Pose
 from glyphforge.world import billboard, lit
 
 from . import tuning as T
+from .lamplight import LampLight
 
 BONE = np.array((0.80, 0.75, 0.72), np.float32)
 WARM = np.array((1.00, 0.62, 0.30), np.float32)
@@ -34,6 +35,8 @@ FINEST = (1.3, 2.6)  # a pattern finer than this many cells fades out instead of
 DIMMEST = 0.30
 STEPS = len(RAMPS["symbols"].chars)
 SEAL_SIZE = 0.62
+FLAME = np.array((1.00, 0.84, 0.36), np.float32)  # lamps: yellower than your lantern
+LAMP_SIZE, LAMP_HEIGHT = 0.46, 0.66
 SEAL_GLOW, SEAL_RADIUS = 0.45, 2.4
 EYE_UNIT = 2.0 * HALF  # a sprite from corner to corner
 
@@ -54,10 +57,12 @@ class Painter:
         self.eye = EyeBody(seed)
         self.cone = None  # (grid, brightness), see beam
         self.edge = None  # (rows, cols) bool, the lower ends of moving doors
+        self.lamplight = LampLight(level.lamps)
         self.door_tiles = [level.map.tile(*p) for p in level.doors]
 
-    def world(self, view, lantern, lights):
-        """Walls and floor. ``lights`` are (x, y, strength, radius, color); returns luma, color."""
+    def world(self, view, lantern, lights, lamps=()):
+        """Walls and floor. ``lights`` are (x, y, strength, radius, color), ``lamps``
+        has the brightness of every lamp of the level. Returns luma, color."""
         wall, depth = view.wall, view.depth
         surface = np.where(wall, self.walls(view), self.floor(view))
         warm = np.clip(1.0 - depth / WARM_REACH, 0.0, 1.0)[..., None]
@@ -70,6 +75,9 @@ class Painter:
             luma = np.zeros_like(surface)
         for px, py, strength, radius, tint in lights:
             luma, color = self.shine(view, surface, luma, color, (px, py), strength, radius, tint)
+        found = self.lamplight.on(view, self.shadows, lamps)
+        if found is not None:
+            self.add(surface, luma, color, *found, FLAME)
         return luma, color
 
     def beam(self, grid):
@@ -152,15 +160,36 @@ class Painter:
         at = np.nonzero(near)
         if len(at[0]) == 0:
             return luma, color
-        reaches = lit(self.shadows, place, view.x[at], view.y[at], steps=10)
+        at = self.reached(view, place, at)
         fall = np.maximum(1.0 - away[at] / (radius * radius), 0.0) ** 2
+        self.add(surface, luma, color, at, strength * fall, tint)
+        return luma, color
+
+    def add(self, surface, luma, color, at, light, tint):
+        """Let light fall on the cells ``at``. Changes luma and color."""
         # Floors are dark by themselves; under a lamp they still show it.
-        extra = strength * fall * reaches * (0.12 + 0.55 * surface[at])
+        extra = light * (0.12 + 0.55 * surface[at])
         total = luma[at] + extra
         share = extra / np.maximum(total, 1e-4)
         luma[at] = total
         color[at] = F.mix(color[at], tint, np.minimum(1.6 * share, 1.0)[:, None])
-        return luma, color
+
+    def reached(self, view, place, at):
+        """The cells of ``at`` (rows, cols) that no wall hides from a lamp."""
+        x, y = view.x, view.y
+        if view.dist.ndim > 1:  # with moving doors a column shows more than one wall
+            keep = lit(self.shadows, place, x[at], y[at], steps=10)
+            return at[0][keep], at[1][keep]
+        # All cells of a wall column show the same place on the map: one line is enough.
+        wall = view.wall[at]
+        keep = np.empty(len(wall), bool)
+        columns, first, which = np.unique(at[1][wall], return_index=True, return_inverse=True)
+        if len(columns):
+            one = at[0][wall][first], columns
+            keep[wall] = lit(self.shadows, place, x[one], y[one], steps=10)[which]
+        floor = at[0][~wall], at[1][~wall]
+        keep[~wall] = lit(self.shadows, place, x[floor], y[floor], steps=10)
+        return at[0][keep], at[1][keep]
 
     def in_view(self, view, place, radius):
         """False if a lamp surely lights nothing on the screen: behind, beside or too far."""
@@ -211,6 +240,27 @@ class Painter:
         behind = luma[window] * (1.0 - 0.9 * (r < 0.9 + soft) * sprite.visible)
         luma[window] = np.maximum(behind, shape)
         color[window] = F.mix(color[window], PALE, np.minimum(shape * 2.0, 1.0)[..., None])
+
+    def lamp(self, view, luma, color, place, burns, ducks, t):
+        """An iron cage with a flame. ``burns`` 1 .. 0 out; ``ducks`` 0..1, the flame shrinks
+        away from somebody who could put it out."""
+        sprite = billboard(view, *place, LAMP_SIZE, LAMP_HEIGHT)
+        if sprite is None:
+            return
+        u, v, window = sprite.u, sprite.v, sprite.window
+        soft = 1.2 * view.grid.dy / sprite.scale  # about one cell
+        body = (np.abs(u) < 0.62) & (np.abs(v) < 0.95) & (sprite.visible > 0.0)
+        cage = body & ((np.abs(v) > 0.95 - soft) | (np.abs(u) > 0.62 - soft))
+        behind = luma[window]
+        iron = np.where(body, np.where(cage, np.minimum(1.3 * behind, 0.7), 0.3 * behind), behind)
+        shiver = (0.10 + 0.25 * ducks) * math.sin(13.0 * t) * math.sin(7.7 * t + 2.0)
+        tall = (0.72 - 0.38 * ducks + shiver * 0.5) * burns
+        high = (0.62 - v) / max(1.2 * tall, 1e-3)  # 0 at the foot of the flame, 1 at its tip
+        wide = 0.40 * np.sqrt(np.clip(high * 3.0, 0.0, 1.0)) * np.clip(1.0 - high, 0.0, 1.0)
+        fire = F.smoothstep(soft, 0.0, np.abs(u - 0.15 * shiver * high) - wide) * (high > 0.0)
+        fire = fire * (high < 1.0) * body * burns
+        luma[window] = np.maximum(iron, np.maximum(fire, 0.8 * cage * burns))
+        color[window] = F.mix(color[window], FLAME, np.where(body, burns, 0.0)[..., None])
 
     def creature(self, view, luma, color, place, pose, t):
         """The Eye, hanging in the room."""

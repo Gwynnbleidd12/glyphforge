@@ -1,4 +1,4 @@
-"""Title, pause, settings, and the way through the three levels."""
+"""Title, pause, settings, and the way through all levels."""
 
 import json
 import math
@@ -160,15 +160,15 @@ def test_settings_change_the_game_and_survive(game):
 def test_damaged_memory_starts_something_playable(game, damage):
     state = json.loads(json.dumps(game.scene.save_state())) | damage
     sim = Simulation(type(game.scene)(), GRID, Hand(), state=state)
-    assert sim.scene.settings.language == "tr" and sim.scene.reached <= 2
+    assert sim.scene.settings.language == "tr" and sim.scene.reached < len(parts(sim).LEVELS)
     press(sim, "enter")
     assert np.isfinite(sim.render(1.0).luma).all()
 
 
-def test_three_levels_then_the_title(game):
+def test_all_levels_then_the_title(game):
     scene = game.scene
     press(game, "enter")
-    for number in range(3):
+    for number in range(len(parts(game).LEVELS)):
         assert scene.number == scene.reached == number
         scene.eye.rest = 99.0
         scene.taken = [True] * len(scene.level.seals)

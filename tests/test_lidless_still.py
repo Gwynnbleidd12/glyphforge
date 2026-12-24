@@ -193,7 +193,7 @@ def test_it_survives_saving():
 def test_the_room_is_not_in_the_game():
     game = load_scene_class(GAME / "scene.py")
     module = sys.modules[game.__module__]
-    assert game.levels is None and len(module.LEVELS) == 3
+    assert game.levels is None and len(module.LEVELS) == 4
     assert all(level.still is None and level.eye for level in module.LEVELS)
 
 

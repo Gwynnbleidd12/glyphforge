@@ -20,6 +20,13 @@ LIGHT_RADIUS = 11.0  # nothing is lit beyond this
 BEAM = (0.75, 0.60)  # how narrow the light is, across and up; 0 is even
 FLICKER = 0.05
 
+# --- lamps on the walls ----------------------------------------------------------------------
+LAMP = 1.35  # brightness on the wall behind it
+LAMP_RADIUS = 5.5  # tiles; standing in this light you are seen even without your lantern
+LAMP_REACH = 1.2  # E puts it out from here; it ducks when you are this close
+LAMP_OUT = 0.35  # seconds until it is dark
+LAMP_NOISE = 5.0  # tiles to walk; the Eye hears it go out from here
+
 # --- doors -------------------------------------------------------------------------------
 DOOR_REACH = 1.25  # opens for you and for the Eye from here
 DOOR_TIME = 0.45  # to rise or to sink
@@ -28,6 +35,7 @@ DOOR_HEARD = 16.0  # you hear doors up to here: somebody else opened them
 
 # --- what the Eye notices ------------------------------------------------------------------
 NOTICE_LIT = 9.0  # sees you from here while the lantern is on
+NOTICE_LAMP = 12.0  # sees you from here while you stand in the light of a lamp
 NOTICE_DARK = 1.5  # and while it is off
 VIEW_ANGLE = 110.0  # degrees, the cone that follows its gaze
 TOUCH = 0.8  # bumping into it is noticed from any side

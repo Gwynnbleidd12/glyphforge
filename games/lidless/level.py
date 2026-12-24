@@ -7,6 +7,7 @@ import numpy as np
 from glyphforge.world import Map, MapError, steps_to
 
 DIGITS = "0123456789"
+HANGS = 0.36  # tiles from the middle of its tile to a lamp
 FLAGS = {"eye": True, "seal": True}  # what a level has unless its header says no
 
 
@@ -26,12 +27,13 @@ class Level:
     """A map with one player, one Eye, one exit, at least one seal and two waypoints.
 
     ``map`` has every door open; see doors.py for the rest. Lines like ``eye: no`` above the
-    map change what the level needs. ``W`` is where the Still One stands at first.
+    map change what the level needs. ``W`` is where the Still One stands at first, ``L`` is a
+    floor tile with a lamp on the wall next to it.
     """
 
     def __init__(self, text):
         flags, text = read_header(text)
-        self.map = world = Map.parse(text, solid="#X", marks="PESDW" + DIGITS)
+        self.map = world = Map.parse(text, solid="#X", marks="PESDWL" + DIGITS)
         needed = [("P", "player"), ("E", "Eye"), ("X", "exit")]
         if not flags["eye"]:
             needed.remove(("E", "Eye"))
@@ -48,6 +50,7 @@ class Level:
         self.still = stills[0] if stills else None
         self.seals = world.marks.get("S", [])
         self.doors = world.marks.get("D", [])
+        self.lamps = [self._hang(p) for p in world.marks.get("L", [])]
         if flags["seal"] != bool(self.seals):
             if self.seals:
                 raise MapError("the level says seal: no, but has one")
@@ -63,6 +66,7 @@ class Level:
         self.steps = steps_to(world, self.player)
         self.doorstep = self._doorstep()
         places = [("seal", place) for place in self.seals]
+        places += [("lamp", place) for place in self.lamps]
         places += [("exit", self.doorstep)]
         places += [("Eye", self.eye)] if self.eye else []
         places += [("Still One", self.still)] if self.still else []
@@ -77,6 +81,13 @@ class Level:
     def load(cls, name):
         """Read a level next to this file. Only while the game is loading."""
         return cls(Path(__file__).with_name(name).read_text(encoding="utf-8"))
+
+    def _hang(self, place):
+        """Where a lamp is: in its tile, close to the wall."""
+        for x, y in self._beside(*place):
+            if self.map.blocked(*self.map.tile(x, y)):
+                return place[0] + HANGS * (x - place[0]), place[1] + HANGS * (y - place[1])
+        raise MapError("a lamp (L) needs a wall next to it")
 
     def _beside(self, x, y):
         return [(x + 1, y), (x, y + 1), (x - 1, y), (x, y - 1)]

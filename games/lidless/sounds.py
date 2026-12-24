@@ -59,6 +59,19 @@ def seal():
 
 
 @cache
+def douse():
+    """A flame goes out: a small breath, a pinch of metal, and a thread of smoke."""
+
+    def make(rng):
+        puff = s.band(s.noise(0.16, rng), 250, 1500) * s.adsr(0.16, 0.012, 0.035)
+        smoke = s.band(s.noise(0.7, rng), 3200, 8200) * s.adsr(0.7, 0.05, 0.16)
+        pinch = s.sine(2350 * rng.uniform(0.96, 1.04), 0.12) * s.adsr(0.12, 0.002, 0.02)
+        return s.add((0.0, puff), (0.03, 0.30 * s.level(smoke)), (0.0, 0.10 * pinch))
+
+    return Sound(variants(make, range(1, 4)), 0.34, bend=0.0, detune=0.6)
+
+
+@cache
 def scrape():
     """The Still One changes its place: dry stone over grit, short, and then nothing."""
 

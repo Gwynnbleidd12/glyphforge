@@ -12,7 +12,7 @@ LANGUAGES = ("tr", "en")
 SENSITIVITIES = (0.4, 0.55, 0.7, 0.85, 1.0, 1.2, 1.5, 1.9, 2.4)
 WIDER = (-15, -10, -5, 0, 5, 10, 15, 20)  # degrees added to the field of view
 SETTLE = 20  # ticks; a mouse that was just let go jumps to the middle of the window
-NUMERALS = ("I", "II", "III", "IV", "V")
+NUMERALS = ("I", "II", "III", "IV", "V", "VI", "VII", "VIII")
 
 WORDS = {
     "tr": {

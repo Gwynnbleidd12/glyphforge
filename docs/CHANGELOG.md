@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- LIDLESS: level IV, the lamps. Lamps on the walls (`L` in a map) show the player to the Eye even
+  with the lantern off; `E` puts one out for good, with a faint sound.
 - LIDLESS: the Still One, an enemy that is drawn as a wall and moves only while no light is on
   it. So far only in a test room, `games/lidless/still_room.py`, which is not in the menu.
 - LIDLESS: a map file can start with `eye: no` and `seal: no`; `W` marks the Still One.

@@ -15,20 +15,32 @@ from glyphforge.audio import sounds as snd
 from glyphforge.bodies.eye import PALETTE
 from glyphforge.fields import angle_between, mix, smoothstep
 from glyphforge.react import Spring
-from glyphforge.world import Camera, look
+from glyphforge.world import Camera, look, sees
 
 from . import sounds as own
 from . import tuning as T
 from .doors import Doors
 from .eye import Eye
 from .level import Level
-from .look import BONE, PALE, RED, SEAL_GLOW, SEAL_RADIUS, Painter, finish, pose_of, title, tremble
+from .look import (
+    BONE,
+    PALE,
+    RED,
+    SEAL_GLOW,
+    SEAL_RADIUS,
+    Painter,
+    finish,
+    pose_of,
+    title,
+    tremble,
+)
 from .menu import NUMERALS, Menu, Settings
 from .player import Player
 from .still import Still
 
-# Read while loading; saving a map reloads the game. I is about light, II about noise.
-LEVELS = [Level.load(f"level{n}.txt") for n in (1, 2, 3)]
+# Read while loading; saving a map reloads the game. I is about light, II about noise,
+# III about both, IV about lamps.
+LEVELS = [Level.load(f"level{n}.txt") for n in (1, 2, 3, 4)]
 
 BLOOM, BLOOM_THRESHOLD, BLOOM_RADIUS = 0.15, 0.18, 1.1
 CHROMA, CHROMA_HUNT = 0.05, 0.45
@@ -62,6 +74,7 @@ class Lidless(Scene):
         "step": own.step(),
         "door": own.door(),
         "seal": own.seal(),
+        "douse": own.douse(),
         "menu": snd.wet_tick(0.12),
         "scrape": own.scrape(),
         "rattle": own.rattle(),
@@ -119,6 +132,8 @@ class Lidless(Scene):
         self.doors = Doors(self.level)
         self.doors.block = self.level.still
         self.taken = [False] * len(self.level.seals)
+        self.burning = [True] * len(self.level.lamps)
+        self.flames = [1.0] * len(self.level.lamps)  # how bright, 0 a while after it went out
         self.told = 99.0  # seconds since the last seal was taken
         # How bright each part of the gate shines. Without seals it is open from the start.
         self.locks = [0.0] * len(self.level.seals) or [1.0]
@@ -145,6 +160,8 @@ class Lidless(Scene):
             "still": asdict(self.still) if self.still else None,
             "taker": self.taker,
             "taken": self.taken,
+            "burning": self.burning,
+            "flames": self.flames,
             "told": self.told,
             "locks": self.locks,
             "raised": self.doors.raised,
@@ -182,6 +199,9 @@ class Lidless(Scene):
         if len(state["taken"]) != len(self.level.seals) or len(state["raised"]) != len(
             self.level.doors
         ):
+            return
+        lamps = len(self.level.lamps)
+        if any(len(state.get(k, ())) != lamps for k in ("burning", "flames")):
             return
         self.player, self.eye, self.still = player, eye, still
         self.doors.block = (still.x, still.y) if still else None
@@ -268,9 +288,13 @@ class Lidless(Scene):
         spots = [(player.x, player.y), *([(eye.x, eye.y)] if eye else [])]
         for place, opens in self.doors.step(ctx.dt, spots):
             self.hear(ctx, "door", place, 1.0 if opens else 0.7, T.DOOR_HEARD)
+        loud = T.NOISE_REACH if noise else 0.0
+        if self.tend_lamps(ctx):
+            loud = max(loud, T.LAMP_NOISE)
         if eye:
             before = eye.state
-            eye.step(ctx.dt, self.level, self.doors, player, noise, ctx.rng)
+            lamplit = self.lamplit((player.x, player.y))
+            eye.step(ctx.dt, self.level, self.doors, player, loud, ctx.rng, lamplit)
             if eye.state != before:
                 ctx.emit("eye", to=eye.state)
         taken = self.still is not None and self.step_still(ctx)
@@ -300,6 +324,33 @@ class Lidless(Scene):
             self.enter(ctx, "caught")
         self.beat(ctx)
 
+    def tend_lamps(self, ctx):
+        """Put out the lamp in reach when E is pressed. True if one went out in this tick."""
+        for i, burns in enumerate(self.burning):
+            if not burns:
+                self.flames[i] = max(0.0, self.flames[i] - ctx.dt / T.LAMP_OUT)
+        i = self.lamp_in_reach((self.player.x, self.player.y))
+        if i is None or "e" not in ctx.input.keys_pressed:
+            return False
+        self.burning[i] = False
+        self.hear(ctx, "douse", self.level.lamps[i], 0.9, T.LAMP_RADIUS)
+        return True
+
+    def lamp_in_reach(self, here):
+        """The number of the nearest burning lamp that can be put out from ``here``, or None."""
+        lamps = zip(self.level.lamps, self.burning, strict=True)
+        near = [(math.dist(here, p), i) for i, (p, burns) in enumerate(lamps) if burns]
+        near = [n for n in near if n[0] < T.LAMP_REACH]
+        near = [n for n in near if sees(self.doors.sight, here, self.level.lamps[n[1]])]
+        return min(near)[1] if near else None
+
+    def lamplit(self, place):
+        """True if the light of a burning lamp falls on a place."""
+        return any(
+            burns and math.dist(place, p) < T.LAMP_RADIUS and sees(self.doors.sight, p, place)
+            for p, burns in zip(self.level.lamps, self.burning, strict=True)
+        )
+
     def step_still(self, ctx):
         """One tick of the Still One. True when it takes the player."""
         player, still = self.player, self.still
@@ -309,6 +360,8 @@ class Lidless(Scene):
         dx, dy = -PEEK * math.sin(angle), PEEK * math.cos(angle)
         eyes = [(x + dx, y + dy, angle), (x - dx, y - dy, angle), self.last[:3]]
         lamps = [(*self.level.doorstep, GATE_FREEZES)] if min(self.locks) > 0.5 else []
+        burning = zip(self.level.lamps, self.burning, strict=True)
+        lamps += [(*p, T.LAMP_RADIUS) for p, burns in burning if burns]
         fov = T.FOV + self.settings.fov
         what = still.step(ctx.dt, self.level, self.doors, player, eyes, lamps, fov, ctx.grid.aspect)
         place = (still.x, still.y)
@@ -441,12 +494,23 @@ class Lidless(Scene):
             lights.append((eye_x, eye_y, mix(T.GLOW, T.GLOW_SHARP, sharp), T.GLOW_RADIUS, RED))
         seals = [p for p, taken in zip(self.level.seals, self.taken, strict=True) if not taken]
         lights += [(*p, SEAL_GLOW, SEAL_RADIUS, PALE) for p in seals]
+        ducks = self.lamp_in_reach((player.x, player.y))
+        steady = 0.0 if self.settings.calm else 0.04
+        lamps = [
+            T.LAMP
+            * burns
+            * (0.7 if i == ducks else 1.0)
+            * (1.0 + steady * math.sin(13.0 * t + 5.0 * i) * math.sin(7.7 * t + 2.0))
+            for i, burns in enumerate(self.flames)
+        ]
         shine = sum(self.locks) / len(self.locks)
         if shine > 0.01:
             lights.append((*self.level.doorstep, 0.6 * shine, 3.0, PALE))
         self.painter.shadows = self.doors.sight
         pose = pose_of(eye, (x, y), 0.8, t) if eye else None
         things = [(p, "seal", None) for p in seals]
+        for i, (place, burns) in enumerate(zip(self.level.lamps, self.flames, strict=True)):
+            things.append((place, "lamp", (burns, float(i == ducks))))
         if eye and (walled or not grabbed):
             things.append(((eye_x, eye_y), "eye", pose))
         if grabbed == 1.0 and not walled:  # nothing of the world is left to see
@@ -462,13 +526,15 @@ class Lidless(Scene):
                     if moves
                 ]
                 solid, shown = self.painter.hang(view, slabs, doors)
-            luma, color = self.painter.world(solid, lantern, lights)
+            luma, color = self.painter.world(solid, lantern, lights, lamps)
             things += [(p, "door", (at, luma[at], color[at])) for p, at in shown]
             self.painter.gate(view, luma, color, lantern, self.locks)
 
         for place, kind, more in sorted(things, key=lambda i: -math.dist((x, y), i[0])):
             if kind == "seal":
                 self.painter.seal(view, luma, color, place, t)
+            elif kind == "lamp":
+                self.painter.lamp(view, luma, color, place, *more, t)
             elif kind == "eye":
                 self.painter.creature(view, luma, color, place, more, t)
             else:  # the door again, over everything that is farther away
@@ -515,6 +581,7 @@ class Lidless(Scene):
             "screen": self.menu.screen,
             "level": self.number + 1,
             "lantern": player.lit,
+            "in lamplight": self.lamplit(here),
             "position": here,
             "seals": self.taken.count(True),
             "caught": self.catches,
