@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.4.0 - Audio (unreleased)
+## 0.4.0 - Audio (2026-12-24)
 
 ### Added
 - Sound from the same events as the picture: `Scene.sounds`, `Scene.voices`, `voice_levels()`.
