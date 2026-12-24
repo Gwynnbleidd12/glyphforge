@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.5.0 - Record + export (unreleased)
+## 0.5.0 - Record + export (2026-12-24)
 
 ### Added
 - `F9` records a session as input (`.gfrec`); `glyphforge replay` plays it again exactly.
