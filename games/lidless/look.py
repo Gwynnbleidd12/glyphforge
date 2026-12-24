@@ -6,6 +6,7 @@ look follows docs/look/dungeon_look.py.
 """
 
 import math
+from dataclasses import replace
 
 import numpy as np
 
@@ -49,22 +50,35 @@ class Painter:
 
     def __init__(self, level, seed):
         self.level = level
+        self.shadows = level.map  # what stops lamps
         self.eye = EyeBody(seed)
+        self.cone = None  # (grid, brightness), see beam
+        self.edge = None  # (rows, cols) bool, the lower ends of moving doors
+        self.door_tiles = [level.map.tile(*p) for p in level.doors]
 
-    def world(self, view, lantern, lights, gate):
+    def world(self, view, lantern, lights):
         """Walls and floor. ``lights`` are (x, y, strength, radius, color); returns luma, color."""
         wall, depth = view.wall, view.depth
         surface = np.where(wall, self.walls(view), self.floor(view))
-        shine, x = lantern * T.LIGHT, view.grid.x / (16.0 / 9.0)
-        beam = np.exp(-((x * T.BEAM[0]) ** 2 + (view.grid.y * T.BEAM[1]) ** 2))
-        light = shine * beam / (1.0 + T.FALLOFF * depth * depth)
-        light *= F.smoothstep(T.LIGHT_RADIUS, 0.55 * T.LIGHT_RADIUS, depth)
         warm = np.clip(1.0 - depth / WARM_REACH, 0.0, 1.0)[..., None]
         color = np.where(wall[..., None], F.mix(BONE, WARM, warm), FLOOR)
-        luma = surface * light
+        if lantern > 0.0:
+            light = lantern * T.LIGHT * self.beam(view.grid) / (1.0 + T.FALLOFF * depth * depth)
+            light *= F.smoothstep(T.LIGHT_RADIUS, 0.55 * T.LIGHT_RADIUS, depth)
+            luma = surface * light
+        else:
+            luma = np.zeros_like(surface)
         for px, py, strength, radius, tint in lights:
             luma, color = self.shine(view, surface, luma, color, (px, py), strength, radius, tint)
-        return self.gate(view, luma, color, lantern, gate)
+        return luma, color
+
+    def beam(self, grid):
+        """(rows, cols) shape of the lantern's light on the screen, kept for the next frame."""
+        if self.cone is None or self.cone[0] is not grid:
+            x = grid.x / (16.0 / 9.0)
+            shape = np.exp(-((x * T.BEAM[0]) ** 2 + (grid.y * T.BEAM[1]) ** 2))
+            self.cone = (grid, shape)
+        return self.cone[1]
 
     def walls(self, view):
         """(rows, cols) brightness of the bricks, before any light."""
@@ -80,26 +94,65 @@ class Painter:
             0.88, rough * np.where(mortar, np.float32(MORTAR), np.float32(1.0)), fine
         )
         bricks = bricks * np.where(view.side, SIDE, 1.0).astype(np.float32)
-        return np.where(view.rim() | view.corner, RIM, bricks)
+        for row, col in self.door_tiles:
+            here = (view.row == row) & (view.col == col)
+            if here.any():
+                here = np.broadcast_to(here, v.shape)
+                bricks[here] = self.stone(np.broadcast_to(u, v.shape)[here], v[here])
+        rim = view.rim() | view.corner
+        return np.where(rim if self.edge is None else rim | self.edge, np.float32(RIM), bricks)
+
+    def stone(self, u, v):
+        """The surface of a door: smooth, with upright grooves, unlike any brick."""
+        groove = np.abs((u * 4.0) % 1.0 - 0.5) > 0.36
+        smooth = 0.62 + 0.08 * grain(u * 9.0, v * 30.0)
+        return np.where(groove, np.float32(0.16), smooth)
+
+    def hang(self, view, slabs, doors):
+        """Put doors on their way up or down into the view, in front of what is behind them.
+
+        ``slabs`` is the view with these doors shut, ``doors`` has (place, raised 0..1).
+        Returns the view for :meth:`world`, whose walls now differ from cell to cell, and for
+        every door its place and the (rows, cols) bool cells that show it.
+        """
+        self.edge = np.zeros(view.wall.shape, bool)
+        shown, every = [], np.zeros(view.wall.shape, bool)
+        thick = 1.3 * view.grid.dy * view.camera.slope * slabs.dist
+        for place, raised in doors:
+            row, col = self.level.map.tile(*place)
+            here = (slabs.row == row) & (slabs.col == col)
+            shows = here & slabs.wall & (slabs.v < 1.0 - raised)
+            if shows.any():
+                shown.append((place, shows))
+                every |= shows
+                self.edge |= shows & (slabs.v > 1.0 - raised - thick)
+        names = ("dist", "side", "row", "col", "corner", "v", "wall", "floor", "depth")
+        mixed = {k: np.where(every, getattr(slabs, k), getattr(view, k)) for k in names}
+        return replace(view, **mixed), shown
 
     def floor(self, view):
         """(rows, cols) brightness of the floor; the ceiling is always empty."""
-        x, y, depth = view.x, view.y, view.depth
+        below = np.s_[view.grid.rows // 2 :]  # the horizon never leaves the middle
+        x, y, depth = view.x[below], view.y[below], view.depth[below]
         line = (np.abs(x * 2.0 % 1.0 - 0.5) > 0.45) | (np.abs(y * 2.0 % 1.0 - 0.5) > 0.45)
         fine = F.smoothstep(9.0, 4.0, depth)
         base, rough = FLOOR_LUMA
         luma = base + rough * grain(x * 14.0, y * 14.0)
-        return luma * (1.0 - (1.0 - TILE_LINE) * fine * line) * view.floor
+        out = np.zeros(view.floor.shape, np.float32)
+        out[below] = luma * (1.0 - (1.0 - TILE_LINE) * fine * line) * view.floor[below]
+        return out
 
     def shine(self, view, surface, luma, color, place, strength, radius, tint):
         """Add a small lamp somewhere in the world. Walls throw shadows."""
+        if not self.in_view(view, place, radius):
+            return luma, color
         dx, dy = view.x - place[0], view.y - place[1]
         away = dx * dx + dy * dy
         near = (away < 0.85 * radius * radius) & (view.wall | view.floor)  # beyond: too weak
         at = np.nonzero(near)
         if len(at[0]) == 0:
             return luma, color
-        reaches = lit(self.level.map, place, view.x[at], view.y[at], steps=10)
+        reaches = lit(self.shadows, place, view.x[at], view.y[at], steps=10)
         fall = np.maximum(1.0 - away[at] / (radius * radius), 0.0) ** 2
         # Floors are dark by themselves; under a lamp they still show it.
         extra = strength * fall * reaches * (0.12 + 0.55 * surface[at])
@@ -109,8 +162,20 @@ class Painter:
         color[at] = F.mix(color[at], tint, np.minimum(1.6 * share, 1.0)[:, None])
         return luma, color
 
+    def in_view(self, view, place, radius):
+        """False if a lamp surely lights nothing on the screen: behind, beside or too far."""
+        camera = view.camera
+        c, s = math.cos(camera.angle), math.sin(camera.angle)
+        dx, dy = place[0] - camera.x, place[1] - camera.y
+        ahead, aside = dx * c + dy * s, abs(dy * c - dx * s)
+        wide = camera.slope * view.grid.aspect  # half the picture at depth 1
+        if ahead < -radius or ahead - radius > float(view.dist.max()):
+            return False
+        return aside - wide * ahead < radius * math.hypot(1.0, wide)
+
     def gate(self, view, luma, color, lantern, glow):
-        """The exit: bars in the wall. ``glow`` 0 shut .. 1 open and shining."""
+        """The exit: bars in the wall. ``glow`` has one value per seal, 0 locked .. 1 shining;
+        each seal lights its share of the bars, from one side to the other."""
         row, col = self.level.map.tile(*self.level.exit)
         here = (view.row == row) & (view.col == col)
         if not here.any():
@@ -118,6 +183,8 @@ class Painter:
         cols = np.nonzero(here)[0]
         window = np.s_[:, cols]
         wall = view.wall[window]
+        along = np.clip(view.u[cols] - np.floor(view.u[cols]), 0.0, 0.999)
+        glow = np.array(glow, np.float32)[(along * len(glow)).astype(np.int32)]  # (cols,)
         bar = np.abs((view.u[cols] * 6.0) % 1.0 - 0.5) > 0.22
         rail = np.abs(view.v[window] - 0.5) < 0.04
         shape = np.where(bar | rail | view.rim()[window], 1.0, 0.0).astype(np.float32)
@@ -125,7 +192,7 @@ class Painter:
         own = glow * (0.85 - 0.45 * view.v[window])
         value = np.where(shape > 0.0, np.maximum(shine, own), own * 0.45)
         luma[window] = np.where(wall, value, luma[window])
-        color[window] = np.where(wall[..., None], F.mix(BONE, PALE, glow), color[window])
+        color[window] = np.where(wall[..., None], F.mix(BONE, PALE, glow[:, None]), color[window])
         return luma, color
 
     def seal(self, view, luma, color, place, t):
@@ -183,8 +250,8 @@ def pose_of(eye, player, blood, t):
     )
 
 
-def finish(luma, color, bright=1.0, text=""):
-    """Dim the colors, round to the nearest character, and write ``text`` in the middle."""
+def finish(luma, color, bright=1.0, text="", at=0.5):
+    """Dim the colors, round to the nearest character, and write ``text``, ``at`` 0 top .. 1."""
     luma = np.clip(luma, 0.0, 1.0) * np.float32(bright)
     level = DIMMEST + (1.0 - DIMMEST) * F.smoothstep(0.05, 0.75, luma)
     color = color * level[..., None]
@@ -193,6 +260,6 @@ def finish(luma, color, bright=1.0, text=""):
     if text:
         rows, cols = luma.shape
         override = np.full(luma.shape, -1, np.int32)
-        at = np.s_[rows // 2, (cols - len(text)) // 2 : (cols - len(text)) // 2 + len(text)]
+        at = np.s_[int(rows * at), (cols - len(text)) // 2 : (cols - len(text)) // 2 + len(text)]
         override[at], color[at] = encode(text), PALE
     return Shading(luma=luma, color=color, glyph_override=override, palette=PALETTE)

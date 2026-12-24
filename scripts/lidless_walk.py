@@ -10,7 +10,7 @@ from pathlib import Path
 
 from glyphforge.fields import angle_between
 from glyphforge.input.state import InputState
-from glyphforge.world import path
+from glyphforge.world import path, steps_to
 
 ROOT = Path(__file__).resolve().parents[1]
 SCENE = ROOT / "games" / "lidless" / "scene.py"
@@ -36,7 +36,9 @@ class Walker:
         pressed = {"f"} if player.lit != self.lantern and tick % 2 else set()
         if scene.phase != "play":
             return InputState()
-        goal = self.level.doorstep if scene.has_seal else self.level.seal
+        left = [p for p, t in zip(self.level.seals, scene.taken, strict=True) if not t]
+        steps = steps_to(world, here)
+        goal = min(left, key=lambda p: steps[world.tile(*p)]) if left else self.level.doorstep
         away = math.dist(here, (eye.x, eye.y))
         keys = {"w"}
         if self.careful and away < 5.5:
@@ -51,7 +53,7 @@ class Walker:
                 goal, keys = self.refuge(here, eye), {"w"}
         way = path(world, here, goal)
         aim = way[1] if len(way) > 1 else goal
-        if goal == self.level.doorstep and scene.has_seal and len(way) <= 1:
+        if goal == self.level.doorstep and not left and len(way) <= 1:
             aim = self.level.exit
         wanted = math.atan2(aim[1] - here[1], aim[0] - here[0])
         turn = float(angle_between(wanted, player.angle))
@@ -59,9 +61,9 @@ class Walker:
             keys = set()
         if self.run and keys:
             keys.add("left_shift")
-        steps = max(-90.0, min(90.0, 0.35 * turn / self.parts.T.SENSITIVITY))
+        motion = max(-90.0, min(90.0, 0.35 * turn / self.parts.T.SENSITIVITY))
         down = frozenset(keys | pressed)
-        return InputState(look=(steps, 0.0), keys_down=down, keys_pressed=frozenset(pressed))
+        return InputState(look=(motion, 0.0), keys_down=down, keys_pressed=frozenset(pressed))
 
     def refuge(self, here, eye):
         """The tile a few steps away that is farthest from the Eye."""

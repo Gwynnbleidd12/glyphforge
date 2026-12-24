@@ -65,13 +65,13 @@ class Eye:
 
     # -- one tick ----------------------------------------------------------------------
 
-    def step(self, dt, level, player, noise, rng):
+    def step(self, dt, level, doors, player, noise, rng):
         """Sense, decide, move. ``noise`` says that the player made a loud step."""
-        world = level.map
+        world, self.doors = level.map, doors
         place = (player.x, player.y)
         self.clock += dt
         self.time += dt
-        self.seeing = self.sees(world, player)
+        self.seeing = self.sees(doors.sight, player)
         heard = noise and self.hears(world, place)
         if self.seeing or heard:
             self.known = list(place)
@@ -174,7 +174,7 @@ class Eye:
         dx, dy = aim[0] - self.x, aim[1] - self.y
         away = math.hypot(dx, dy)
         go = min(speed * dt, away) / max(away, 1e-6)
-        x, y = slide(world, self.x, self.y, dx * go, dy * go, BODY)
+        x, y = slide(self.doors.bodies, self.x, self.y, dx * go, dy * go, BODY)
         stuck = math.hypot(x - self.x, y - self.y) < 0.05 * speed * dt
         self.x, self.y, self.heading = x, y, math.atan2(dy, dx)
         return stuck and math.dist((x, y), goal) < 2.0 * ARRIVED

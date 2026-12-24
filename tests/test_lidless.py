@@ -26,8 +26,12 @@ from lidless_walk import SCENE, Walker  # noqa: E402
 GRID = Grid.create(20, 60, (10, 17))
 
 
-def start(source=None, state=None, grid=GRID):
-    scene = load_scene_class(SCENE)()
+def start(source=None, state=None, grid=GRID, small=True):
+    scene_class = load_scene_class(SCENE)
+    module = sys.modules[scene_class.__module__]
+    if small:  # a map whose places the tests know
+        module.LEVEL = module.Level((ROOT / "tests" / "lidless_map.txt").read_text())
+    scene = scene_class()
     if isinstance(source, Walker):
         source.play(scene)
     if isinstance(source, Recorder):
@@ -75,6 +79,7 @@ def test_a_level_that_cannot_be_finished_is_refused():
         ("########\n#P1#.2S#\n#..#..E#\n#X######", "seal cannot be reached"),
         ("########\n#P1..2S#\n#.....E#\n########\n#X######", "exit cannot be reached"),
         ("########\n#P1..2S#\n#......#\n#X######", "exactly one E"),
+        ("########\n#P1..2.#\n#.....E#\n#X######", "at least one S"),
         ("########\n#P1...S#\n#.....E#\n#X######", "two waypoints"),
         ("########\n#PP1.2S#\n#.....E#\n#X######", "exactly one P"),
     ):
@@ -207,7 +212,9 @@ def test_the_eye_stays_out_of_walls_and_visits_every_waypoint():
     sim.scene.player.lit = False
     visited = set()
     for _ in range(120 * 60):
-        sim.scene.eye.step(1 / 60, level, sim.scene.player, False, np.random.default_rng(0))
+        sim.scene.eye.step(
+            1 / 60, level, sim.scene.doors, sim.scene.player, False, np.random.default_rng(0)
+        )
         eye = sim.scene.eye
         assert not level.map.blocked(*level.map.tile(eye.x, eye.y))
         visited |= {i for i, p in enumerate(level.waypoints) if math.dist(p, (eye.x, eye.y)) < 0.3}
@@ -227,7 +234,7 @@ def test_being_caught_starts_the_level_again_within_two_seconds():
     assert seconds + 0.5 <= 2.0
     level = parts(sim).LEVEL
     assert (sim.scene.player.x, sim.scene.player.y) == level.player
-    assert [name for _, name, _ in events if name != "beat"][-1] == "caught"
+    assert [name for _, name, _ in events if name not in ("beat", "step", "door")][-1] == "caught"
 
 
 def test_the_exit_needs_the_seal():
@@ -237,27 +244,28 @@ def test_the_exit_needs_the_seal():
     sim.scene.player.angle = math.pi
     run(sim, 1.0)
     assert sim.scene.phase == "play"
-    sim.scene.has_seal = True
+    sim.scene.taken = [True]
     run(sim, 0.2)
     assert sim.scene.phase == "escaped"
 
 
-def test_the_map_can_be_finished_and_the_recording_gives_the_same(tmp_path):
-    begin = json.loads(json.dumps(start()[0].scene.save_state()))
+@pytest.mark.parametrize("small", [True, False])
+def test_the_map_can_be_finished_and_the_recording_gives_the_same(tmp_path, small):
+    begin = json.loads(json.dumps(start(small=small)[0].scene.save_state()))
     recording = Recording.begin(
         SCENE, seed=7, size=(600, 340), cell=(10, 17), grid=GRID.shape, state=begin
     )
     recorder = Recorder(Walker(), recording, tmp_path / "walk.gfrec")
-    sim, events = start(recorder, begin)
+    sim, events = start(recorder, begin, small=small)
     assert run(sim, 150.0, until=lambda: sim.scene.phase == "escaped")
     recorder.close()
     names = [name for _, name, _ in events if name in ("lantern", "seal", "escaped")]
-    assert names == ["lantern", "seal", "escaped"]
+    assert names == ["lantern", *["seal"] * (1 if small else 3), "escaped"]
     assert sim.scene.catches == 0
 
     loaded = Recording.load(tmp_path / "walk.gfrec")
     assert loaded.warnings() == []
-    again, events_again = start(ReplayInput(loaded), loaded.state)
+    again, events_again = start(ReplayInput(loaded), loaded.state, small=small)
     for _ in range(loaded.ticks):
         again.tick()
     assert events_again == events
@@ -290,7 +298,7 @@ def test_every_picture_is_finite_float32_and_changes_nothing(shape):
         (px, py), (ex, ey) = spots.tolist()
         meet(sim, (px, py), (ex, ey), gaze=float(rng.uniform(-3, 3)), lit=bool(i % 2))
         scene.player.angle = float(rng.uniform(-9, 9))
-        scene.has_seal, scene.open = bool(i % 3), float(i % 3) / 2
+        scene.taken, scene.locks = [bool(i % 3)], [float(i % 3) / 2]
         scene.phase = ("play", "play", "play", "caught", "escaped")[i % 5]
         scene.phase_time = float(rng.uniform(0, 1.8))
         scene.keep_last()
@@ -332,7 +340,7 @@ def test_the_heart_and_the_hum_tell_where_it_is():
     scene = sim.scene
     for angle in (0.0, -math.pi / 2, math.pi / 2, math.pi):  # ahead, right, left, behind
         scene.player.angle = angle
-        sides.append(scene.voice_levels()["drone"])
+        sides.append(scene.voice_levels()["hum"])
     assert [round(s.pan, 3) for s in sides] == [0.0, 1.0, -1.0, 0.0]
     assert sides[0].gain > sides[3].gain
 
@@ -340,19 +348,19 @@ def test_the_heart_and_the_hum_tell_where_it_is():
 def test_saving_tuning_or_the_map_changes_the_running_game(tmp_path):
     folder = tmp_path / "lidless"
     shutil.copytree(SCENE.parent, folder, ignore=shutil.ignore_patterns("__pycache__"))
-    scene, tuning, level = folder / "scene.py", folder / "tuning.py", folder / "prototype.txt"
+    scene, tuning, level = folder / "scene.py", folder / "tuning.py", folder / "level1.txt"
     watcher = SceneWatcher(scene)
     assert watcher._matters(tuning) and watcher._matters(level)
     before = scene_hash(scene)
 
     old = Simulation(load_scene_class(scene)(), GRID, NullInput())
-    old.scene.player.x, old.scene.has_seal = 3.25, True
+    old.scene.player.x, old.scene.taken[1] = 3.25, True
     tuning.write_text(tuning.read_text(encoding="utf-8").replace("WALK = 1.9", "WALK = 5.0"))
     new, _ = reload(scene, old, GlyphAtlas((10, 17)))
     assert parts(new).T.WALK == 5.0
-    assert new.scene.player.x == 3.25 and new.scene.has_seal
+    assert new.scene.player.x == 3.25 and new.scene.taken == [False, True, False]
     assert scene_hash(scene) != before
 
     level.write_text(level.read_text(encoding="utf-8").replace("S", "."))
-    with pytest.raises(SceneLoadError, match="exactly one S"):  # the old one keeps running
+    with pytest.raises(SceneLoadError, match="at least one S"):  # the old one keeps running
         reload(scene, new, GlyphAtlas((10, 17)))

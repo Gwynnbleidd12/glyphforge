@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from collections.abc import Callable
-from dataclasses import dataclass, field
+from collections.abc import Callable, Iterable
+from dataclasses import dataclass
 from functools import cache
 
 import numpy as np
@@ -44,16 +44,10 @@ class Cut:
 _Make = Callable[[np.random.Generator], np.ndarray]
 
 
-@dataclass(frozen=True)
-class _Kit:
-    seeds: tuple[int, ...] = field(default=(1, 2, 3, 4))
-
-    def of(self, make: _Make) -> tuple[np.ndarray, ...]:
-        takes = [s.soft_ends(s.level(make(np.random.default_rng(seed)))) for seed in self.seeds]
-        return tuple(x / np.abs(x).max() for x in takes)
-
-
-_KIT = _Kit()
+def variants(make: _Make, seeds: Iterable[int] = (1, 2, 3, 4)) -> tuple[np.ndarray, ...]:
+    """Call ``make(rng)`` once per seed; every take is equally loud and starts without a click."""
+    takes = [s.soft_ends(s.level(make(np.random.default_rng(seed)))) for seed in seeds]
+    return tuple(x / np.abs(x).max() for x in takes)
 
 
 @cache
@@ -69,7 +63,7 @@ def heart(volume: float = 0.5) -> Sound:
         k = rng.uniform(0.96, 1.04)
         return s.add((0.0, thump(120 * k, 46, 0.24)), (0.21 * k, 0.7 * thump(140 * k, 56, 0.18)))
 
-    return Sound(_KIT.of(make), volume, bend=2.0, detune=0.2)
+    return Sound(variants(make), volume, bend=2.0, detune=0.2)
 
 
 @cache
@@ -85,7 +79,7 @@ def wet_tick(volume: float = 0.25) -> Sound:
         parts += [(rng.uniform(0.004, 0.06), 0.35 * drop(rng.uniform(900, 2300))) for _ in "123"]
         return s.add(*parts)
 
-    return Sound(_KIT.of(make), volume, bend=-2.0, detune=1.5)
+    return Sound(variants(make), volume, bend=-2.0, detune=1.5)
 
 
 @cache
@@ -102,7 +96,7 @@ def flesh(volume: float = 0.6) -> Sound:
             squelch = s.add((0.0, squelch), (0.02 + 0.028 * i * rng.uniform(0.7, 1.3), chirp))
         return s.saturate(s.add((0.0, thud), (0.0, 0.9 * slap), (0.0, 0.28 * squelch)), 1.6)
 
-    return Sound(_KIT.of(make), volume, bend=-5.0, detune=1.0)
+    return Sound(variants(make), volume, bend=-5.0, detune=1.0)
 
 
 @cache
@@ -114,7 +108,7 @@ def gasp(volume: float = 0.3) -> Sound:
         air = s.band(s.noise(length, rng), 700 * rng.uniform(0.9, 1.1), 3200)
         return air * np.linspace(0.1, 1.0, len(air)) ** 1.5 * s.adsr(length, 0.05, 9.0, 1.0, 0.07)
 
-    return Sound(_KIT.of(make), volume, bend=2.0, detune=1.0)
+    return Sound(variants(make), volume, bend=2.0, detune=1.0)
 
 
 @cache
@@ -127,7 +121,7 @@ def growl(volume: float = 0.6) -> Sound:
         throat = s.saturate(s.saw(base, length) * rough, 5.0)
         return s.band(throat, 40, 620) * s.adsr(length, 0.012, 0.16)
 
-    return Sound(_KIT.of(make), volume, bend=-3.0, detune=1.0)
+    return Sound(variants(make), volume, bend=-3.0, detune=1.0)
 
 
 @cache
@@ -140,7 +134,7 @@ def flap(volume: float = 0.4) -> Sound:
         hit = s.add((0.0, slap), (0.0, 0.7 * body))
         return s.add((0.0, hit), (0.075, 0.45 * hit), (0.135, 0.2 * hit))
 
-    return Sound(_KIT.of(make), volume, bend=-4.0, detune=1.0)
+    return Sound(variants(make), volume, bend=-4.0, detune=1.0)
 
 
 def _whole(freq: float, seconds: float) -> float:

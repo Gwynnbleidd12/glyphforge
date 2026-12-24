@@ -322,6 +322,8 @@ Measured in v0.2, `scenes/playground.py` at 200×56 cells, 1600×900, live windo
 
 GPU with all five post FX: 2.24 / 2.60 ms when frames run back to back. With idle gaps between frames the integrated GPU lowers its clock and the same work was measured at up to 7.03 / 12.51 ms, so judge it by dropped frames in the live window, not by this number alone.
 
+Measured in v0.7, the first level of LIDLESS in the same way: update 0.32 / 0.50, render 4.07 / 6.08, mapper 0.24 / 0.36, upload + GPU 0.41 / 0.72, at 60 fps. While a door moves (under half a second) render is 5.07 / 7.23. A close Eye and a hunt did not happen in that run.
+
 Measured in v0.6, `games/lidless/scene.py` at 160×52 cells, 1600×900, live window with vsync, sound and recording on, 15 s played by `scripts/lidless_walk.py`, median / p95 ms:
 
 | Moment | update | render | mapper + cell FX |
@@ -370,7 +372,7 @@ glyphforge/
 │   ├── ui/          layout.py, text.py, hud.py, code_panel.py, panels.py
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
-├── games/           lidless/ (scene.py, player.py, eye.py, level.py, look.py, tuning.py, prototype.txt; design: docs/games/LIDLESS.md)
+├── games/           lidless/ (scene.py, player.py, eye.py, level.py, look.py, doors.py, sounds.py, tuning.py, level1.txt; design: docs/games/LIDLESS.md)
 ├── scripts/         bench.py, room_demos.py, vigil_poses.py, vigil_reactions.py, lidless_walk.py
 ├── tests/
 └── out/             (gitignored)

@@ -10,14 +10,21 @@ DIGITS = "0123456789"
 
 
 class Level:
-    """A map with one player, one Eye, one seal, one exit and at least two waypoints."""
+    """A map with one player, one Eye, one exit, at least one seal and two waypoints.
+
+    ``map`` has every door open; see doors.py for the rest.
+    """
 
     def __init__(self, text):
-        self.map = world = Map.parse(text, solid="#X", marks="PES" + DIGITS)
-        for char, name in (("P", "player"), ("E", "Eye"), ("S", "seal"), ("X", "exit")):
+        self.map = world = Map.parse(text, solid="#X", marks="PESD" + DIGITS)
+        for char, name in (("P", "player"), ("E", "Eye"), ("X", "exit")):
             if len(world.marks.get(char, ())) != 1:
                 raise MapError(f"the level needs exactly one {char} ({name})")
-        self.player, self.eye, self.seal, self.exit = (world.marks[c][0] for c in "PESX")
+        self.player, self.eye, self.exit = (world.marks[c][0] for c in "PEX")
+        self.seals = world.marks.get("S", [])
+        self.doors = world.marks.get("D", [])
+        if not self.seals:
+            raise MapError("the level needs at least one S (seal)")
         self.waypoints = []
         for digit in DIGITS:
             places = world.marks.get(digit, ())
@@ -28,7 +35,9 @@ class Level:
             raise MapError("the Eye needs at least two waypoints (digits)")
         self.steps = steps_to(world, self.player)
         self.doorstep = self._doorstep()
-        for name, place in (("seal", self.seal), ("exit", self.doorstep), ("Eye", self.eye)):
+        places = [("seal", place) for place in self.seals]
+        places += [("exit", self.doorstep), ("Eye", self.eye)]
+        for name, place in places:
             if place is None or self.steps[world.tile(*place)] < 0:
                 raise MapError(f"the {name} cannot be reached")
         if any(self.steps[world.tile(*place)] < 0 for place in self.waypoints):

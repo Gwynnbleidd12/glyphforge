@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.7.0 - LIDLESS slice (unreleased)
+
+### Added
+- The first finished level of LIDLESS, `level1.txt`: three seals, ten doors, several ways to
+  every place. A row of small eyes counts the seals; the gate lights up one part per seal.
+- Doors rise for you and for the Eye and shut again. Shut doors stop light, sight and bodies.
+- Its own sounds: steps, doors (heard from their side), seals, the hum of the Eye, and a
+  thin tremble while it watches you.
+- `glyphforge.audio.sounds.variants` makes several takes of a sound from seeds.
+
+### Changed
+- LIDLESS no longer uses the drone for the Eye; it stays quietly as the sound of the place.
+- The prototype map is now a map for tests.
+
 ## 0.6.0 - LIDLESS prototype (2026-12-24)
 
 ### Added

@@ -11,7 +11,7 @@ BODY = 0.24  # half width; doors are 1 wide
 SENSITIVITY = 0.0022  # radians per mouse step
 FOV = 74.0  # degrees
 SWAY = 0.022  # how far the head moves up and down while walking; 0 turns it off
-STRIDE = 1.5  # tiles per sway
+STRIDE = 1.6  # tiles per sway; two steps are heard in it
 
 # --- the lantern ---------------------------------------------------------------------------
 LIGHT = 1.25  # brightness right in front of you
@@ -19,6 +19,12 @@ FALLOFF = 0.05  # how fast it gets dark with distance
 LIGHT_RADIUS = 11.0  # nothing is lit beyond this
 BEAM = (0.75, 0.60)  # how narrow the light is, across and up; 0 is even
 FLICKER = 0.05
+
+# --- doors -------------------------------------------------------------------------------
+DOOR_REACH = 1.25  # opens for you and for the Eye from here
+DOOR_TIME = 0.45  # to rise or to sink
+DOOR_WAIT = 1.2  # stays open after the last one has left
+DOOR_HEARD = 16.0  # you hear doors up to here: somebody else opened them
 
 # --- what the Eye notices ------------------------------------------------------------------
 NOTICE_LIT = 9.0  # sees you from here while the lantern is on
@@ -52,13 +58,16 @@ PUPIL_WIDE = 0.40
 PUPIL_NARROW = 0.14
 
 # --- sound ---------------------------------------------------------------------------------
+STEP_LOUD = (0.22, 0.70)  # walking, running; only running is heard by the Eye
 HEART = (54.0, 150.0)  # beats per minute, Eye far away and right here
 HEART_LOUD = (0.12, 0.85)
 HEAR_EYE = (13.0, 1.5)  # the two distances for everything above and below
-DRONE = (0.10, 0.95)
-DRONE_BEHIND = 0.6  # quieter when it is behind you, so you can tell
+HUM = (0.06, 0.95)
+ROOM = 0.22  # the dark itself, always there
+HUM_BEHIND = 0.6  # quieter when it is behind you, so you can tell
 
 # --- the level -----------------------------------------------------------------------------
 REACH = 0.7  # takes the seal and opens the gate from here
 CAUGHT_TIME = 1.8  # until the level starts again; at most 2
 ESCAPED_TIME = 5.0
+TOLD = 2.2  # how long the count of seals is shown
