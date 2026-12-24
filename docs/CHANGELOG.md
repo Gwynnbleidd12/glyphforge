@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.7.0 - LIDLESS slice (unreleased)
+## 0.7.0 - LIDLESS slice (2026-12-24)
 
 ### Added
 - The first finished level of LIDLESS, `level1.txt`: three seals, ten doors, several ways to
