@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.6.0 - LIDLESS prototype (unreleased)
+## 0.6.0 - LIDLESS prototype (2026-12-24)
 
 ### Added
 - `games/lidless`: one map, one seal, one exit, and an Eye that sees your lantern.
