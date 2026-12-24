@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.8.0 - LIDLESS content (unreleased)
+## 0.8.0 - LIDLESS content (2026-12-24)
 
 ### Added
 - Three levels: I is about light, II about noise, III is the level of 0.7. After each one the
