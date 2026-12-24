@@ -345,14 +345,14 @@ glyphforge/
 │   ├── fx/          base.py, cell.py, post.py (settings), safety.py
 │   ├── gpu/         renderer.py, postchain.py, shaders/
 │   ├── runtime/     simulation.py, compose.py, live.py, offline.py, reload.py, overlay.py, pointer.py
-│   ├── sources/     image, video, webcam → Shading (phase 6)
-│   ├── game/        actions, sprites, collision (phase 7)
+│   ├── sources/     image, video, webcam → Shading (Senses, last)
+│   ├── world/       first-person worlds: maps, rays, billboards, collision, paths (v0.6)
 │   ├── record/      recording.py, video.py
 │   ├── audio/       synth.py, sounds.py, mixer.py, output.py, director.py
 │   ├── ui/          layout.py, text.py, hud.py, code_panel.py, panels.py
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
-├── games/           watcher.py
+├── games/           lidless/ (design: docs/games/LIDLESS.md)
 ├── scripts/         bench.py, room_demos.py
 ├── tests/
 └── out/             (gitignored)
@@ -383,9 +383,15 @@ glyphforge export  out/session.gfrec [--fps 30|60] [--scale 2 | --size 1080x1920
 | v0.3 | Vigil | play with a creature that has moods and memory |
 | v0.4 | Audio | hear it react |
 | v0.5 | Record + export | turn a play session into a Short with a live code panel |
-| v0.6 | Senses | use images, microphone and webcam as input |
-| v0.7 | Game | play a small game built on the engine |
-| v1.0 | Release | share it: README, CI, Windows build |
+| v0.6 | LIDLESS prototype | walk through one dark map and find out whether turning the lantern off is tense |
+| v0.7 | LIDLESS slice | play one finished level with its own sounds |
+| v0.8 | LIDLESS content | play three levels with a title and a pause screen |
+| v1.0 | Release | share engine and game: README, CI, Windows build, itch.io page |
+| v1.1 | Senses | use images, microphone and webcam as input |
+
+LIDLESS comes before the senses because a real game shows what the engine still lacks. Its milestones are in `docs/games/LIDLESS.md`; each one starts only if the one before was fun.
+
+**Games use glyphforge; glyphforge never imports a game.** What a game needs and another game could use goes into the engine, everything else stays in `games/`. `tests/test_architecture.py` checks this.
 
 ---
 

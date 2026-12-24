@@ -13,6 +13,7 @@ The full design is in `docs/DESIGN.md`. Read it before any non-trivial change an
 7. **Small public API**, re-exported from `glyphforge/__init__.py`. No new dependency without a reason in the summary.
 8. **Windows 11 is the main machine** (Ryzen 7 7730U, integrated Radeon GPU). Use `pathlib`; call ffmpeg with argument lists.
 9. **Characters make the picture; the background is one color in the whole frame.** One brightness drives both the character and its color; color dims in the dark but never disappears. Never fill cells; bloom is only a thin halo around characters (DESIGN §4, §7, §8, §9).
+10. **Oyunlar glyphforge'u kullanır; glyphforge hiçbir oyunu import etmez.** (Games use glyphforge; glyphforge never imports a game.) Tested in `tests/test_architecture.py`.
 
 ## Style
 - Python ≥ 3.11, type hints, dataclasses for data, small focused modules, `ruff` clean.
