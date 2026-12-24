@@ -69,5 +69,6 @@ HUM_BEHIND = 0.6  # quieter when it is behind you, so you can tell
 # --- the level -----------------------------------------------------------------------------
 REACH = 0.7  # takes the seal and opens the gate from here
 CAUGHT_TIME = 1.8  # until the level starts again; at most 2
-ESCAPED_TIME = 5.0
+ESCAPED_TIME = 3.5  # the time is shown before the next level starts
+INTRO = 1.6  # a level begins black, with its number
 TOLD = 2.2  # how long the count of seals is shown

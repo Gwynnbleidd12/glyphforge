@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.8.0 - LIDLESS content (unreleased)
+
+### Added
+- Three levels: I is about light, II about noise, III is the level of 0.7. After each one the
+  next begins; the time of all three is shown at the end.
+- Title, pause and settings, for keys and mouse: mouse speed, field of view, walking sway,
+  reduced flashing, Turkish or English. Settings and the level that was reached are kept.
+- Scenes can have their own menu: `has_menu`, `done`, and `Esc` as a key (DESIGN 11).
+
+### Changed
+- In LIDLESS, `Esc` and losing the focus open the pause menu.
+
 ## 0.7.0 - LIDLESS slice (2026-12-24)
 
 ### Added

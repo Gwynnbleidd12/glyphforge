@@ -21,11 +21,11 @@ def beside_a_door(source=None):
     """The player in the first room, two tiles in front of a shut door; the Eye far away."""
     sim, events = start(source, small=False)
     scene = sim.scene
-    door = min(parts(sim).LEVEL.doors, key=lambda p: math.dist(p, (8.5, 3.5)))
+    door = min(sim.scene.level.doors, key=lambda p: math.dist(p, (8.5, 3.5)))
     scene.player.x, scene.player.y, scene.player.angle = door[0] - 2.0, door[1], 0.0
     scene.eye.x, scene.eye.y, scene.eye.rest = 29.5, 14.5, 99.0
     scene.keep_last()
-    return sim, events, door, parts(sim).LEVEL.doors.index(door)
+    return sim, events, door, sim.scene.level.doors.index(door)
 
 
 # -- doors -------------------------------------------------------------------------------
@@ -45,7 +45,7 @@ def test_a_door_opens_for_the_player_and_shuts_again():
 
 def test_a_shut_door_stops_bodies_eyes_and_light_but_not_the_way():
     sim, _, door, i = beside_a_door()
-    level, doors = parts(sim).LEVEL, sim.scene.doors
+    level, doors = sim.scene.level, sim.scene.doors
     before, behind = (door[0] - 1.0, door[1]), (door[0] + 1.0, door[1])
     assert not sees(doors.sight, before, behind)
     assert doors.bodies.blocked(*level.map.tile(*door))
@@ -59,7 +59,7 @@ def test_a_shut_door_stops_bodies_eyes_and_light_but_not_the_way():
 
 def test_nobody_is_ever_inside_a_shut_door():
     sim, _ = start(Walker(careful=False), small=False)
-    scene, level = sim.scene, parts(sim).LEVEL
+    scene, level = sim.scene, sim.scene.level
     for _ in range(60 * 60):
         sim.tick()
         for who in (scene.player, scene.eye):
@@ -100,7 +100,7 @@ def test_a_moving_door_hides_only_its_upper_part():
 
 def test_every_seal_has_another_way_when_the_eye_blocks_one():
     sim, _ = start(small=False)
-    level = parts(sim).LEVEL
+    level = sim.scene.level
     assert len(level.seals) == 3
     marks = {level.map.tile(*p) for p in (level.player, *level.seals)}
     for row, col in np.argwhere(~level.map.solid):
@@ -114,7 +114,7 @@ def test_every_seal_has_another_way_when_the_eye_blocks_one():
 
 def test_the_gate_waits_for_all_three():
     sim, events = start(small=False)
-    scene, level = sim.scene, parts(sim).LEVEL
+    scene, level = sim.scene, sim.scene.level
     scene.eye.rest = 99.0
     for i, place in enumerate(level.seals):
         scene.player.x, scene.player.y = level.doorstep

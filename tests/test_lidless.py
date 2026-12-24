@@ -26,17 +26,22 @@ from lidless_walk import SCENE, Walker  # noqa: E402
 GRID = Grid.create(20, 60, (10, 17))
 
 
-def start(source=None, state=None, grid=GRID, small=True):
+def start(source=None, state=None, grid=GRID, small=True, number=2):
+    """A running level: the small map for tests, or number 0..2 of the game."""
     scene_class = load_scene_class(SCENE)
     module = sys.modules[scene_class.__module__]
     if small:  # a map whose places the tests know
-        module.LEVEL = module.Level((ROOT / "tests" / "lidless_map.txt").read_text())
+        module.LEVELS = [module.Level((ROOT / "tests" / "lidless_map.txt").read_text())]
+        number = 0
     scene = scene_class()
     if isinstance(source, Walker):
         source.play(scene)
     if isinstance(source, Recorder):
         source.source.play(scene)
     sim = Simulation(scene, grid, source or NullInput(), state=state)
+    if state is None:
+        scene.enter_level(number)
+        scene.intro = 0.0
     events = []
     sim.follow(lambda name, data: events.append((sim.tick_count, name, data)))
     return sim, events
@@ -72,7 +77,7 @@ def run(sim, seconds, until=None):
 
 def test_a_level_that_cannot_be_finished_is_refused():
     sim, _ = start()
-    level_class = type(parts(sim).LEVEL)
+    level_class = type(sim.scene.level)
     good = "########\n#P1..2S#\n#.....E#\n#X######"
     assert level_class(good).doorstep == (1.5, 2.5)
     for bad, why in (
@@ -114,7 +119,7 @@ def test_the_player_never_enters_a_wall():
         keys = rng.choice(["w", "a", "s", "d", "left_shift"], 3)
         script.turn(float(rng.uniform(-900, 900))).hold_keys(*map(str, keys), seconds=0.5)
     sim, _ = start(script)
-    world, places = parts(sim).LEVEL.map, set()
+    world, places = sim.scene.level.map, set()
     for _ in range(30 * 60):
         sim.tick()
         place = world.tile(sim.scene.player.x, sim.scene.player.y)
@@ -208,7 +213,7 @@ def test_running_draws_it_to_the_noise_not_to_you():
 
 def test_the_eye_stays_out_of_walls_and_visits_every_waypoint():
     sim, _ = start()
-    level = parts(sim).LEVEL
+    level = sim.scene.level
     sim.scene.player.lit = False
     visited = set()
     for _ in range(120 * 60):
@@ -232,14 +237,14 @@ def test_being_caught_starts_the_level_again_within_two_seconds():
     assert (sim.render(1.0).luma > 0.3).mean() > 0.75  # the Eye is all there is to see
     seconds = run(sim, 3.0, until=lambda: sim.scene.phase == "play")
     assert seconds + 0.5 <= 2.0
-    level = parts(sim).LEVEL
+    level = sim.scene.level
     assert (sim.scene.player.x, sim.scene.player.y) == level.player
     assert [name for _, name, _ in events if name not in ("beat", "step", "door")][-1] == "caught"
 
 
 def test_the_exit_needs_the_seal():
     sim, _ = start(ScriptInput().hold_keys("w", seconds=2.0))
-    level = parts(sim).LEVEL
+    level = sim.scene.level
     sim.scene.player.x, sim.scene.player.y = level.doorstep
     sim.scene.player.angle = math.pi
     run(sim, 1.0)
@@ -281,7 +286,7 @@ def test_a_saved_state_goes_on_where_it_was():
     assert other.scene.save_state() == state
     np.testing.assert_array_equal(other.render(1.0).luma, other.render(0.0).luma)  # no jump
     state["player"]["x"] = 0.5  # inside a wall: the map was edited
-    assert start(None, state)[0].scene.player.x == parts(sim).LEVEL.player[0]
+    assert start(None, state)[0].scene.player.x == sim.scene.level.player[0]
 
 
 # -- picture and sound ------------------------------------------------------------------------
@@ -290,7 +295,7 @@ def test_a_saved_state_goes_on_where_it_was():
 @pytest.mark.parametrize("shape", [(52, 160), (120, 67), (6, 12)])
 def test_every_picture_is_finite_float32_and_changes_nothing(shape):
     sim, _ = start(grid=Grid.create(*shape, (10, 17)))
-    scene, level = sim.scene, parts(sim).LEVEL
+    scene, level = sim.scene, sim.scene.level
     rng = np.random.default_rng(3)
     floor = np.argwhere(~level.map.solid)
     for i in range(40):
@@ -348,12 +353,13 @@ def test_the_heart_and_the_hum_tell_where_it_is():
 def test_saving_tuning_or_the_map_changes_the_running_game(tmp_path):
     folder = tmp_path / "lidless"
     shutil.copytree(SCENE.parent, folder, ignore=shutil.ignore_patterns("__pycache__"))
-    scene, tuning, level = folder / "scene.py", folder / "tuning.py", folder / "level1.txt"
+    scene, tuning, level = folder / "scene.py", folder / "tuning.py", folder / "level3.txt"
     watcher = SceneWatcher(scene)
     assert watcher._matters(tuning) and watcher._matters(level)
     before = scene_hash(scene)
 
     old = Simulation(load_scene_class(scene)(), GRID, NullInput())
+    old.scene.enter_level(2)
     old.scene.player.x, old.scene.taken[1] = 3.25, True
     tuning.write_text(tuning.read_text(encoding="utf-8").replace("WALK = 1.9", "WALK = 5.0"))
     new, _ = reload(scene, old, GlyphAtlas((10, 17)))

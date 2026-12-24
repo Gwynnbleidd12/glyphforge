@@ -26,11 +26,16 @@ class Walker:
         """Which scene to look at."""
         self.scene = scene
         self.parts = sys.modules[type(scene).__module__]
-        self.level = self.parts.LEVEL
         self.backing = 0
+
+    @property
+    def level(self):
+        return self.scene.level
 
     def take(self, tick):
         scene = self.scene
+        if scene.menu.screen != "play":
+            return InputState(keys_pressed=frozenset({"enter"} if tick % 30 == 0 else ()))
         player, eye, world = scene.player, scene.eye, self.level.map
         here = (player.x, player.y)
         pressed = {"f"} if player.lit != self.lantern and tick % 2 else set()

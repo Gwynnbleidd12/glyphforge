@@ -4,7 +4,7 @@ A real-time engine for **interactive** ASCII / glyph scenes: living things made 
 that lean, ring, scar and react. Python and NumPy simulate and shade the cells; the GPU turns
 them into pixels.
 
-> Early development. v0.7 has a live window, an interaction toolkit, a playground, sound, video export, and Vigil, an eye with moods. LIDLESS, the first game, has its first level.
+> Early development. v0.7 has a live window, an interaction toolkit, a playground, sound, video export, and Vigil, an eye with moods. LIDLESS, the first game, has three levels.
 
 ## Try it
 
@@ -20,8 +20,8 @@ glyphforge play games/lidless/scene.py
 
 The playground has six rooms, one tool each: press `1` to `6`.
 Vigil is an eye with moods. It remembers how you treated it; `--forget` starts over.
-In LIDLESS your light shows you the way, and shows you to the Eye. Click to start; `WASD` and the
-mouse move you, `Shift` runs, `F` is the lantern, `Esc` lets go of the mouse.
+In LIDLESS your light shows you the way, and shows you to the Eye. `WASD` and the mouse
+move you, `Shift` runs, `F` is the lantern, `Esc` opens the menu. It remembers how far you got.
 Vigil also has a voice: `F10` mutes, `--volume 0.3` turns it down, `--no-audio` leaves it out.
 
 Make a video of what you did (needs `ffmpeg` on PATH):

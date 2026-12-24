@@ -250,16 +250,52 @@ def pose_of(eye, player, blood, t):
     )
 
 
-def finish(luma, color, bright=1.0, text="", at=0.5):
-    """Dim the colors, round to the nearest character, and write ``text``, ``at`` 0 top .. 1."""
+def finish(luma, color, bright=1.0, words=()):
+    """Dim the colors, round to the nearest character, and write ``words`` in the middle.
+
+    ``words`` are (row, text, color).
+    """
     luma = np.clip(luma, 0.0, 1.0) * np.float32(bright)
     level = DIMMEST + (1.0 - DIMMEST) * F.smoothstep(0.05, 0.75, luma)
     color = color * level[..., None]
     luma = (luma * (STEPS - 1) + 0.5) / STEPS
     override = None
-    if text:
+    if words:
         rows, cols = luma.shape
         override = np.full(luma.shape, -1, np.int32)
-        at = np.s_[int(rows * at), (cols - len(text)) // 2 : (cols - len(text)) // 2 + len(text)]
-        override[at], color[at] = encode(text), PALE
+        for row, text, tint in words:
+            text = f" {text} "[:cols]
+            left = (cols - len(text)) // 2
+            at = np.s_[max(0, min(rows - 1, row)), left : left + len(text)]
+            override[at], color[at] = encode(text), tint
     return Shading(luma=luma, color=color, glyph_override=override, palette=PALETTE)
+
+
+LETTERS = {  # five by five
+    "L": "#....#....#....#....#####",
+    "I": "#####..#....#....#..#####",
+    "D": "####.#...##...##...#####.",
+    "E": "######....####.#....#####",
+    "S": ".#####.....###.....#####.",
+}
+NAME = "LIDLESS"
+
+
+def title(ctx, body, stare, lit, words):
+    """The Eye over the name of the game. It follows ``stare``; dark while not ``lit``."""
+    grid, t = ctx.grid, ctx.t
+    blink = F.smoothstep(0.10, 0.0, abs((t + 1.0) % 7.0 - 6.8))
+    lids = 0.92 * (1.0 - float(blink))
+    pose = Pose(tuple(stare), 0.34 + 0.02 * math.sin(0.9 * t), lids, lids, 0.45, 0.0)
+    scale = 0.60 * min(1.0, grid.aspect / 1.78)
+    luma, color, _ = body.opening(grid.x / scale, (grid.y + 0.36) / scale, pose)
+    wide = 3 if grid.cols >= 150 else 2 if grid.cols >= 100 else 1  # cells per dot
+    dots = np.array([[c == "#" for c in LETTERS[k]] for k in NAME]).reshape(len(NAME), 5, 5)
+    dots = np.pad(dots, ((0, 0), (0, 0), (0, 1)))  # a gap after every letter
+    name = np.concatenate(list(dots), axis=1)[:, :-1].repeat(wide, axis=1)
+    top, left = int(0.60 * grid.rows), (grid.cols - name.shape[1]) // 2
+    if left >= 0 and top + 5 <= grid.rows:
+        at = np.s_[top : top + 5, left : left + name.shape[1]]
+        luma[at] = np.where(name, np.float32(0.95), np.float32(0.0))
+        color[at] = BONE
+    return finish(luma, color, 1.0 if lit else 0.22, words)

@@ -251,7 +251,8 @@ For games seen from inside. The module says what is where; how it looks is up to
 - **Memory**: a scene with `remembers = True` keeps `save_state()` between sessions and over `F5`. It must be plain JSON. The engine writes one small file per scene to the user's data folder (`%LOCALAPPDATA%/glyphforge/memory`, or `GLYPHFORGE_DATA`), every 10 s in a background thread and when the window closes. A damaged file is renamed to `.bad`. `play --forget` deletes the memory. Stills never read it.
 - **Keys** (engine keys are F-keys, so scenes own the rest): `F1` help, `F2` debug overlay (fps, stage timings, gestures, `scene.debug()`), `F3` pause, `F4` single step, `F5` restart, `F9` start/stop recording, `F10` mute, `F11` fullscreen, `F12` screenshot. `Esc` closes, except while a game holds the mouse.
 - Scenes may hide the system cursor over the window and draw their own (`cursor = "scene"`), also for a while: the engine follows the attribute every frame.
-- **Captured mouse**: a scene with `cursor = "captured"` starts paused. A click gives it the mouse and runs it; that click is not input. Motion then arrives in `InputState.look`, in steps of the mouse and not in pixels, so window size and DPI do not matter. It adds up between ticks and is delivered once. `Esc`, `F3`, an error or losing the focus give the mouse back and pause; a second `Esc` closes. Scenes cannot capture it on their own. `look` is part of recordings, and replays never capture.
+- **Captured mouse**: a scene with `cursor = "captured"` starts paused. A click gives it the mouse and runs it; that click is not input. Motion then arrives in `InputState.look`, in steps of the mouse and not in pixels, so window size and DPI do not matter. It adds up between ticks and is delivered once. `Esc`, `F3`, an error or losing the focus give the mouse back and pause; a second `Esc` closes. Without a menu of their own, scenes cannot capture it. `look` is part of recordings, and replays never capture.
+- **A scene with its own menu** (`has_menu = True`) does not start paused and needs no click: it holds the mouse exactly while its `cursor` is "captured". `Esc` reaches it as the key `escape`; losing the focus while it holds the mouse sends the same key, and the mouse is free at once. If a remembered state would start with the mouse held, it gets `escape` first. The scene sets `done = True` to close the window. Because all of this is input, menus are part of recordings. `F3` still freezes everything.
 
 ---
 
@@ -322,6 +323,8 @@ Measured in v0.2, `scenes/playground.py` at 200×56 cells, 1600×900, live windo
 
 GPU with all five post FX: 2.24 / 2.60 ms when frames run back to back. With idle gaps between frames the integrated GPU lowers its clock and the same work was measured at up to 7.03 / 12.51 ms, so judge it by dropped frames in the live window, not by this number alone.
 
+Measured in v0.8 in the same way with a careless player, render median / p95: level I 3.20 / 5.43, level II 3.46 / 5.63, a moving door 4.71 / 6.15, caught 3.62 / 5.71, all at 60 fps.
+
 Measured in v0.7, the first level of LIDLESS in the same way: update 0.32 / 0.50, render 4.07 / 6.08, mapper 0.24 / 0.36, upload + GPU 0.41 / 0.72, at 60 fps. While a door moves (under half a second) render is 5.07 / 7.23. A close Eye and a hunt did not happen in that run.
 
 Measured in v0.6, `games/lidless/scene.py` at 160×52 cells, 1600×900, live window with vsync, sound and recording on, 15 s played by `scripts/lidless_walk.py`, median / p95 ms:
@@ -372,7 +375,7 @@ glyphforge/
 │   ├── ui/          layout.py, text.py, hud.py, code_panel.py, panels.py
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
-├── games/           lidless/ (scene.py, player.py, eye.py, level.py, look.py, doors.py, sounds.py, tuning.py, level1.txt; design: docs/games/LIDLESS.md)
+├── games/           lidless/ (scene.py, player.py, eye.py, level.py, look.py, doors.py, sounds.py, menu.py, tuning.py, level1.txt to level3.txt; design: docs/games/LIDLESS.md)
 ├── scripts/         bench.py, room_demos.py, vigil_poses.py, vigil_reactions.py, lidless_walk.py
 ├── tests/
 └── out/             (gitignored)

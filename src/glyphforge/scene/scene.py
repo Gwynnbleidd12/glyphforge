@@ -33,6 +33,10 @@ class Scene:
     # "scene" hides the system cursor over the window. "captured" takes the mouse after a click
     # and reports its motion in ctx.input.look, until Esc gives it back.
     cursor: str = "system"
+    # True: the scene draws its own menu. It gets Esc as a key, also when the window loses the
+    # focus, and it holds the mouse exactly while ``cursor`` is "captured", without a click.
+    has_menu: bool = False
+    done: bool = False  # set it in update to close the window
 
     remembers: bool = False  # keep save_state() between sessions; it must be plain JSON
 
