@@ -53,5 +53,5 @@ class Profiler:
         for name in self._samples:
             median, p95 = self.stats_ms(name)
             budget = f"{BUDGET_MS[name]:6.1f}" if name in BUDGET_MS else "     -"
-            lines.append(f"{name:<12}{median:8.2f}{p95:7.2f}  {budget} ms")
+            lines.append(f"{name:<14}{median:6.2f}{p95:7.2f}  {budget} ms")
         return lines

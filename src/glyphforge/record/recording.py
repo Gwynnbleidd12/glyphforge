@@ -40,7 +40,8 @@ def scene_hash(scene: Path) -> str:
     digest = hashlib.sha256()
     files = scene_files(scene)
     if len(files) > 1:
-        files += sorted(files[0].parent.glob("*.txt"))  # maps
+        for kind in ("*.txt", "*.glsl"):  # maps and shaders
+            files += sorted(files[0].parent.glob(kind))
     for path in files:
         digest.update(path.name.encode() + b"\0" + path.read_bytes().replace(b"\r\n", b"\n"))
     return digest.hexdigest()[:16]

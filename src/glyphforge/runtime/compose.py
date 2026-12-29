@@ -9,6 +9,7 @@ from glyphforge.fx import CellClock, Fx
 from glyphforge.fx.safety import FlashGuard
 from glyphforge.glyphs.atlas import GlyphAtlas
 from glyphforge.glyphs.mappers import EdgeMapper, LumaMapper
+from glyphforge.landscape.land import Landscape
 from glyphforge.scene.scene import Scene
 
 
@@ -26,12 +27,18 @@ class Composer:
 
     def compose(
         self,
-        shading: Shading,
+        shading: Shading | Landscape,
         fx: Fx | None = None,
         clock: CellClock | None = None,
         t: float = 0.0,
-    ) -> Frame:
-        """Build the final cells. Raises ValueError if a shape is wrong."""
+    ) -> Frame | Landscape:
+        """Build the final cells. Raises ValueError if a shape is wrong.
+
+        A Landscape passes through: its cells are made on the GPU, so the scene's ramp and the
+        cell effects do not apply to it.
+        """
+        if isinstance(shading, Landscape):
+            return shading
         frame = self._cells(shading)
         clock = clock or CellClock()
         for effect in fx.cell_effects if fx is not None else ():

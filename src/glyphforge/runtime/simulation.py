@@ -14,6 +14,7 @@ from glyphforge.core.grid import Grid
 from glyphforge.fx import CellClock, Fx
 from glyphforge.input.gestures import Gestures
 from glyphforge.input.state import InputSource, InputState
+from glyphforge.landscape.land import Landscape
 from glyphforge.react.buffers import GridField
 from glyphforge.scene.scene import Scene
 
@@ -124,7 +125,7 @@ class Simulation:
             self.tick()
         return due
 
-    def render(self, alpha: float | None = None) -> Shading:
+    def render(self, alpha: float | None = None) -> Shading | Landscape:
         """Ask the scene to draw itself. Changes nothing in the simulation."""
         alpha = self.alpha if alpha is None else alpha
         return self.scene.render(

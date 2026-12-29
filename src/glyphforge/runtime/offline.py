@@ -144,6 +144,7 @@ def export_video(
                         reduced=recording.reduced_flashing,
                         layers=panels.layers(frame),
                         pointer=pointer(simulation, view),
+                        scale=n,
                     )
                     video.write(fbo.read(components=3, alignment=1))
                     if progress is not None:

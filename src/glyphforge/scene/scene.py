@@ -13,6 +13,7 @@ from glyphforge.core.frame import Shading
 from glyphforge.core.grid import Grid
 from glyphforge.fx import Fx
 from glyphforge.glyphs.ramp import RAMPS, Ramp
+from glyphforge.landscape.land import Land, Landscape
 
 if TYPE_CHECKING:
     from glyphforge.audio import Cut, Level, Loop, Sound
@@ -38,6 +39,9 @@ class Scene:
     has_menu: bool = False
     done: bool = False  # set it in update to close the window
 
+    # Set this if ``render`` returns a Landscape, so its shaders are compiled before playing.
+    land: Land | None = None
+
     remembers: bool = False  # keep save_state() between sessions; it must be plain JSON
 
     sounds: Mapping[str, Sound | Cut] = {}  # event name -> sound; see glyphforge.audio.sounds
@@ -51,8 +55,12 @@ class Scene:
     def update(self, ctx: UpdateContext) -> None:
         """Advance the state by one tick."""
 
-    def render(self, ctx: RenderContext) -> Shading:
-        """Draw the state. Must not change it."""
+    def render(self, ctx: RenderContext) -> Shading | Landscape:
+        """Draw the state. Must not change it.
+
+        A ``Shading`` holds finished cells. A ``Landscape`` describes a place that the GPU
+        turns into cells; nothing ever comes back from there.
+        """
         raise NotImplementedError
 
     def on_resize(self, grid: Grid) -> None:

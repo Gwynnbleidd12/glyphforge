@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 from time import perf_counter, sleep
 
+import moderngl
 import moderngl_window
 
 from glyphforge.audio.director import Director
@@ -109,6 +110,7 @@ class LiveApp:
 
         self.show_help = False
         self.show_debug = False
+        self.measuring = False  # time every GPU pass, also without the overlay
         self.paused = False
         self.error: str | None = None  # last reload error, or why the scene stopped
         self.crashed = False
@@ -183,13 +185,25 @@ class LiveApp:
         )
         if self.replay is not None:
             simulation.limit = self.replay.ticks
+        self._compile(simulation.scene)
         return simulation, composer
+
+    def _compile(self, scene: Scene) -> None:
+        """Compile the scene's shaders now: the first time takes seconds, and a mistake in
+        them must not replace a scene that works."""
+        if scene.land is None:
+            return
+        try:
+            self.renderer.landscape.prepare(scene.land)
+        except (moderngl.Error, ValueError, KeyError) as error:
+            raise SceneLoadError(f"shaders: {error}") from error
 
     # -- main loop ---------------------------------------------------------------------
 
     def run(self, seconds: float | None = None) -> None:
         """Run until the window closes, or for ``seconds`` when given."""
         self.watcher.start()
+        self.measuring = seconds is not None
         start = last = perf_counter()
         try:
             while not (self._quit or self.window.is_closing):
@@ -226,6 +240,9 @@ class LiveApp:
             self._memory_due = perf_counter() + _MEMORY_PERIOD
             self._remember()
         self.director.follow(silent=self.paused or self.crashed)
+        if self.simulation.scene.land is not None:
+            timed = self.show_debug or self.measuring
+            self.renderer.landscape.timer.report = self.profiler.add if timed else None
         with self.profiler.stage("gpu"):
             self._draw()
         if self._shot_wanted:
@@ -314,6 +331,7 @@ class LiveApp:
                 result = reload(
                     self.path, self.simulation, self.atlas, self.seed, self.reduced_flashing
                 )
+                self._compile(result[0].scene)
         except SceneLoadError as error:
             self._show_error(str(error))
             return

@@ -1,5 +1,20 @@
 # Changelog
 
+## Unreleased - UNMIRRORED, the shore
+
+### Added
+- Landscapes: `Scene.render` may return a `glyphforge.landscape.Landscape`, a place in three
+  dimensions whose cells, grass and mirror are made on the GPU. Game logic stays on the CPU.
+- `games/unmirrored/`: walk along a lake with W A S D, turn the camera with the mouse. The cape
+  moves with the wind and with the walk, grass bends and rises again, steps in water make rings.
+  The water shows everything except the knight. A small red letter shows the way to the castle
+  while it is out of sight. `1` `2` `3` choose the quality, `R` goes back to the start.
+- F2 shows how long the GPU works on every pass of a landscape.
+- `scripts/shore_walk.py` plays the shore by itself and prints the timings.
+
+### Changed
+- `.glsl` files next to a scene are reloaded and are part of the check for old recordings.
+
 ## 0.9.0 - LIDLESS levels IV to VIII (2026-12-24)
 
 ### Added

@@ -16,6 +16,7 @@ glyphforge play scenes/membrane.py
 glyphforge play scenes/playground.py
 glyphforge play scenes/vigil/scene.py
 glyphforge play games/lidless/scene.py
+glyphforge play games/unmirrored/scene.py
 ```
 
 The playground has six rooms, one tool each: press `1` to `6`.

@@ -24,7 +24,7 @@ Stack: Python + NumPy (simulation and shading per cell) + moderngl (cells → pi
 ## 2. Core ideas
 
 1. **The cell is the unit, not the pixel.** A frame is a grid of cells: glyph, foreground, background.
-2. **Simulate and shade on the CPU per cell; draw on the GPU.** Scene math runs on `(rows, cols)` arrays. The GPU turns cells into pixels and applies post effects.
+2. **Simulate and shade on the CPU per cell; draw on the GPU.** Scene math runs on `(rows, cols)` arrays. The GPU turns cells into pixels and applies post effects. The one exception is a landscape (§10.1): there the GPU also fills the cells.
 3. **Update and render are separate.** `update()` changes state at a fixed 60 Hz. `render()` only reads state and draws it. This makes behavior independent of frame rate and makes replay possible.
 4. **Scenes only see `ctx`.** They never read the wall clock, the window or a device. Live input, a recording and a scripted demo all look the same to a scene.
 5. **One rasterizer.** Live and offline use the same shaders; offline draws into a headless framebuffer. There is no separate CPU rasterizer to keep in sync.
@@ -241,6 +241,22 @@ For games seen from inside. The module says what is where; how it looks is up to
 - Cell size is a whole number of pixels and the atlas is rendered at exactly that size, so glyphs stay sharp. The default cell is 8×16 times the monitor's DPI scale. A scene can set its own with `cell` in exact pixels, and `--cell` overrides both.
 - `Scene.font = Font(bold, wide)`: `wide` fills the cell's width even if tall brackets lose a pixel. `bold` uses `JetBrainsMono-Bold.ttf` from `assets/fonts` and thickens the regular font if that file is missing.
 
+### 10.1 Landscapes (`landscape/`, `gpu/landscape/`)
+
+A place in three dimensions with tens of thousands of strokes of grass is too much for the CPU. A scene may therefore return a `Landscape` from `render` instead of a `Shading`: a camera, the time, a few numbers for the shaders, and a `Land` that never changes (ground, letters, GLSL of the shapes and colors). `update` stays on the CPU at 60 Hz as always.
+
+**Nothing comes back from the GPU.** The ground is computed once with NumPy and used by both sides, and a game writes its solid things down once and makes the GLSL and the collisions from the same list. So the state, recordings and replays do not depend on the graphics card.
+
+Passes, in this order:
+
+1. `cells`: one ray per cell finds the surface; gives material, brightness, color and depth. On water a second ray goes into the mirrored world.
+2. `figure`: the same for the main figure, with smaller cells and only inside a ball around it. Only this pass knows the figure, so **a mirror cannot show it**; that is a property of the design and not a special case.
+3. `letters`: material and brightness choose a letter (§8); depth is written.
+4. `grass`, `grass mirror`, `sprites`: strokes and single letters off the grid, sorted by depth.
+5. `resolve`, `post`: mix the samples, a thin halo (25 samples), darker corners, and the `Sign` letters on the screen.
+
+Letters stay on their surface: which of the eight letters of a row a cell gets depends on the place in the world, and the grid itself travels with the surface `LETTER_DEPTH` meters away (`Camera.drift`). `Quality` sets cell sizes, number of strokes, mirror and samples; it never reaches `update`. The scene's ramp and cell effects do not apply to a landscape, its pixel effects do. Set `Scene.land` so that the shaders are compiled before playing; a mistake in them keeps the old scene running, like any other reload error.
+
 ---
 
 ## 11. Live runtime
@@ -335,6 +351,16 @@ Measured in v0.6, `games/lidless/scene.py` at 160×52 cells, 1600×900, live win
 | Eye close, hunting | 0.14 / 0.23 | 5.29 / 6.27 | 0.15 / 0.28 |
 | Caught, Eye over the whole screen | 0.07 / 0.12 | 3.50 / 7.25 | 0.16 / 0.23 |
 
+Measured for the landscape of UNMIRRORED (`scripts/shore_walk.py`, live window with vsync, walking and turning, 11 s; GPU timer queries, median / p95 ms). `update` 0.63 / 1.02, `render` 0.17 / 0.33.
+
+| 1600×900 | cells | figure | letters | grass | mirror | resolve | post | GPU total |
+|---|---|---|---|---|---|---|---|---|
+| high | 1.15 / 2.19 | 0.31 / 0.56 | 0.69 / 0.98 | 2.68 / 3.55 | 0.48 / 0.70 | 1.44 / 1.84 | 1.42 / 2.41 | 8.41 / 10.95 |
+| medium | 2.55 / 3.28 | 0.65 / 0.76 | 0.81 / 1.04 | 1.97 / 2.63 | 0.60 / 0.67 | 1.54 / 1.80 | 3.64 / 4.34 | 11.91 / 13.06 |
+| low | 0.67 / 0.87 | 0.20 / 0.23 | 0.67 / 0.84 | 1.01 / 1.34 | - | 1.36 / 1.57 | 1.40 / 1.51 | 5.41 / 5.95 |
+
+All three hold 60 fps. The GPU lowers its clock when it has little to do, which is why medium looks slower than high here. In fullscreen at 1920×1200 (8 s): high 14.12 / 15.27 at 59.1 fps, medium 11.61 / 14.23 at 59.8, low 9.28 / 10.05 at 60.0. Four samples instead of two cost high 17.5 ms there, for a difference of 0.55 of 255.
+
 If a scene is too slow, in this order: precompute in `setup`, float32 everywhere, reuse buffers, compute noise at half resolution, fewer cells. Numba only if all of that fails.
 
 ---
@@ -344,6 +370,7 @@ If a scene is too slow, in this order: precompute in `setup`, float32 everywhere
 - **Unit, no GPU**: ramp ends, density order, coordinates, springs, gestures from scripted input, state machine, buffers, timers, input queue.
 - **Frame-rate independence**: the same input at simulated 30, 60 and 144 fps gives identical state after N ticks.
 - **Replay**: record → replay gives an identical final state and identical `Frame` arrays.
+- **Landscape**: a replay is compared by state, not by `Frame` (there is none); the state is the same at every quality; the water never shows the figure from 48 angles, and the same check does find it in a land that was made wrong on purpose.
 - **GPU**: a small frame compared with tolerance to a picture assembled from the atlas on the CPU (test code only); skipped if no context is available.
 - Pixel output may differ slightly between GPUs. `Frame` arrays must be identical on the same machine and package versions.
 
@@ -366,7 +393,8 @@ glyphforge/
 │   ├── bodies/      eye.py (shared by Vigil and LIDLESS)
 │   ├── react/       springs.py, timers.py, drives.py, states.py, buffers.py, ripples.py, particles.py
 │   ├── fx/          base.py, cell.py, post.py (settings), safety.py
-│   ├── gpu/         renderer.py, postchain.py, shaders/
+│   ├── landscape/   camera.py, ground.py, land.py, trail.py (all on the CPU)
+│   ├── gpu/         renderer.py, postchain.py, landscape/ (passes), shaders/
 │   ├── runtime/     simulation.py, compose.py, live.py, offline.py, reload.py, overlay.py, pointer.py
 │   ├── sources/     image, video, webcam → Shading (Senses, last)
 │   ├── world/       map.py, view.py, move.py, sight.py, paths.py
@@ -376,7 +404,8 @@ glyphforge/
 │   └── cli.py
 ├── scenes/          membrane.py, playground.py, vigil/ (body.py, gaze.py, reflexes.py, hand.py, mind.py, looks.py, scene.py), …
 ├── games/           lidless/ (scene.py, player.py, eye.py, level.py, look.py, doors.py, sounds.py, menu.py, tuning.py, level1.txt to level3.txt; design: docs/games/LIDLESS.md)
-├── scripts/         bench.py, room_demos.py, vigil_poses.py, vigil_reactions.py, lidless_walk.py
+│                    unmirrored/ (scene.py, knight.py, follow.py, shore.py, tuning.py, *.glsl; design: docs/games/UNMIRRORED.md)
+├── scripts/         shore_walk.py, bench.py, room_demos.py, vigil_poses.py, vigil_reactions.py, lidless_walk.py
 ├── tests/
 └── out/             (gitignored)
 ```
@@ -388,6 +417,7 @@ glyphforge/
 ```
 glyphforge play    scenes/vigil/scene.py [--size 1600x900|shorts|square|landscape] [--cell 8x16] [--seed N] [--no-vsync] [--seconds N] [--reduced-flashing] [--forget] [--no-audio] [--volume 0.7] [--layout scene|code] [--handle @you]
 glyphforge play    games/lidless/scene.py
+glyphforge play    games/unmirrored/scene.py
 glyphforge wav     scenes/vigil/scene.py --t 10 [--input script.json|script.py] --out out/sound.wav
 glyphforge still   scenes/vigil/scene.py --t 3.0 [--input script.json|script.py] --out out/still.png
 glyphforge replay  out/session.gfrec [--no-audio] [--volume 0.7] [--seconds N]
@@ -415,6 +445,8 @@ glyphforge export  out/session.gfrec [--fps 30|60] [--scale 2 | --size 1080x1920
 | v1.1 | Senses | use images, microphone and webcam as input |
 
 LIDLESS comes before the senses because a real game shows what the engine still lacks. Its milestones are in `docs/games/LIDLESS.md`; each one starts only if the one before was fun.
+
+UNMIRRORED is the second game; its milestones are in `docs/games/UNMIRRORED.md`. The first one, a shore to walk on, brought landscapes (§10.1) into the engine.
 
 **Games use glyphforge; glyphforge never imports a game.** What a game needs and another game could use goes into the engine, everything else stays in `games/`. `tests/test_architecture.py` checks this.
 

@@ -14,7 +14,9 @@ from glyphforge.core.frame import Frame
 from glyphforge.core.grid import Rect, Viewport, fit
 from glyphforge.fx import Fx
 from glyphforge.glyphs.atlas import GlyphAtlas
+from glyphforge.gpu.landscape import LandscapeRenderer
 from glyphforge.gpu.postchain import PostChain, Surface, load_program
+from glyphforge.landscape.land import Landscape
 
 
 def _bytes(color: np.ndarray) -> np.ndarray:
@@ -103,6 +105,7 @@ class GlyphRenderer:
         self._pointer_array = ctx.vertex_array(self._pointer, [])
         self._post = PostChain(ctx)
         self._surface: Surface | None = None
+        self._landscape: LandscapeRenderer | None = None  # made when a scene needs it
         self.fbo: moderngl.Framebuffer | None = None  # holds the finished picture
         self.set_atlas(atlas)
 
@@ -113,9 +116,16 @@ class GlyphRenderer:
         self._sheets = {}
         self.atlas = atlas
 
+    @property
+    def landscape(self) -> LandscapeRenderer:
+        """The passes for scenes that return a ``Landscape``."""
+        if self._landscape is None:
+            self._landscape = LandscapeRenderer(self.ctx)
+        return self._landscape
+
     def draw(
         self,
-        frame: Frame,
+        frame: Frame | Landscape,
         viewport: Viewport,
         fx: Fx | None = None,
         overlay: Frame | None = None,
@@ -123,20 +133,25 @@ class GlyphRenderer:
         reduced: bool = False,
         layers: Sequence[Layer] = (),
         pointer: Pointer | None = None,
+        scale: int = 1,
     ) -> moderngl.Framebuffer:
         """Draw and return the framebuffer that holds the pixels.
 
         ``overlay`` is drawn after the pixel effects, so engine text stays readable; its
         cells with the glyph ``core.frame.CLEAR`` let the picture through. ``layers`` come
-        before it, and ``pointer`` in between.
+        before it, and ``pointer`` in between. ``scale`` is how many times bigger than live a
+        landscape is drawn; a Frame gets that from its viewport.
         """
         size = (viewport.width, viewport.height)
         if self._surface is None or self._surface.size != size:
             if self._surface is not None:
                 self._surface.release()
             self._surface = Surface(self.ctx, size)
-        base = Layer(frame, viewport, self.atlas)
-        self._cells_to(self._surface.fbo, base, self._cells, is_overlay=False)
+        if isinstance(frame, Landscape):
+            self._draw_landscape(frame, viewport, scale)
+        else:
+            base = Layer(frame, viewport, self.atlas)
+            self._cells_to(self._surface.fbo, base, self._cells, is_overlay=False)
         result = self._surface
         if fx is not None:
             result = self._post.apply(result, fx, self.atlas.cell, tick, reduced)
@@ -181,10 +196,19 @@ class GlyphRenderer:
     def release(self) -> None:
         """Free the GPU objects."""
         items = (self._cells, *self._extra, self._post, *self._sheets.values(), self._surface)
+        items = (*items, self._landscape)
         arrays = (self._triangle, self._present_array, self._pointer_array)
         for item in (*items, *arrays, self._program, self._present, self._pointer):
             if item is not None:
                 item.release()
+
+    def _draw_landscape(self, scene: Landscape, view: Viewport, scale: int) -> None:
+        area = (0, 0, view.width, view.height)
+        if view.corner is not None:  # it shares the picture, e.g. with the code panel
+            (x, y), w, h = view.origin, view.cols * view.cell[0], view.rows * view.cell[1]
+            area = (x, view.height - y - h, w, h)
+            self._surface.fbo.clear(*(float(c) for c in scene.bg), 1.0)
+        self.landscape.draw(scene, self._surface.fbo, area, scale)
 
     def _cells_to(
         self, target: moderngl.Framebuffer, layer: Layer, cells: _CellTextures, is_overlay: bool
